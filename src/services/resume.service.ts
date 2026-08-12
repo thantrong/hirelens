@@ -5,7 +5,6 @@
 
 export const ALLOWED_RESUME_TYPES = new Set([
   "application/pdf",
-  "application/msword",
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
 ]);
 
@@ -25,12 +24,6 @@ function hasSignature(buffer: Buffer, type: string): boolean {
   // DOCX la ZIP container (PK\x03\x04)
   if (type === "application/vnd.openxmlformats-officedocument.wordprocessingml.document") {
     return head[0] === 0x50 && head[1] === 0x4b;
-  }
-  // DOC la OLE compound file (D0 CF 11 E0 A1 B1 1A E1)
-  if (type === "application/msword") {
-    return (
-      head[0] === 0xd0 && head[1] === 0xcf && head[2] === 0x11 && head[3] === 0xe0
-    );
   }
   return false;
 }

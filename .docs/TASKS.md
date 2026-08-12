@@ -2,7 +2,9 @@
 
 ## Current Phase
 
-Phase 3: Resume Parsing.
+Phase 4: AI Screening.
+
+Phase 3 (Resume Parsing) done: parse PDF/DOCX, store parsed text, extract contact info, parse status + retry, show parsed text in detail.
 
 Build the system so it works without AI first, then add AI screening later.
 
@@ -80,16 +82,18 @@ Tasks:
 - [x] Add status badges.
 - [x] Add empty/loading/error states.
 
-## Phase 3 - Resume Parsing
+## Phase 3 - Resume Parsing (DONE)
 
 Tasks:
 
-- [ ] Parse PDF resumes.
-- [ ] Parse DOCX resumes.
-- [ ] Store parsed text.
-- [ ] Extract candidate name/email/phone where possible.
-- [ ] Update parse status.
-- [ ] Show parsed text in application detail.
+- [x] Parse PDF resumes (pdfjs-dist legacy; `hasEOL` line reconstruction, verified on 7 real CVs).
+- [x] Parse DOCX resumes (mammoth).
+- [x] Store parsed text (`ResumeFile.parsedText`, cleanParsedText <= 200k chars).
+- [x] Extract candidate name/email/phone where possible (best-effort; only fills missing/placeholder, skip email unique collision).
+- [x] Update parse status (PENDING -> SUCCESS/FAILED; UPLOADED -> PARSED; retry via POST /api/applications/[id]/parse).
+- [x] Show parsed text in application detail (+ error hygiene: only business messages on UI, detail logged server-side).
+- [x] Drop `.doc` (OLE) from whitelist (backend, client accept, UI copy) - reject at upload, not parse.
+- [x] Gate: 41 tests, lint, build, prisma validate, browser smoke (PDF/DOCX/.doc/fake-PDF/empty-image PDF).
 
 ## Phase 4 - AI Screening
 

@@ -4,6 +4,7 @@ import { getApplicationForUser } from "@/services/application.service";
 import { allowedHrDecisions } from "@/domain/transitions";
 import { DecisionForm } from "./decision-form";
 import { NoteForm } from "./note-form";
+import { ParseAction } from "./parse-action";
 import { LinkButton } from "@/components/ui/link-button";
 import {
   ApplicationStatusBadge,
@@ -44,6 +45,11 @@ export default async function ApplicationDetailPage({
       : app.status === "REJECTED"
         ? "Hồ sơ đã bị từ chối, không còn quyết định nào được phép."
         : undefined;
+  const canReparse =
+    !!app.resumeFile &&
+    (app.resumeFile.parseStatus === "PENDING" ||
+      app.resumeFile.parseStatus === "FAILED") &&
+    (app.status === "UPLOADED" || app.status === "PARSED");
   const kb = app.resumeFile
     ? `${(app.resumeFile.fileSize / 1024).toFixed(0)} KB`
     : "";
@@ -98,16 +104,38 @@ export default async function ApplicationDetailPage({
                       </p>
                     </div>
                   </div>
-                  <a
-                    href={`/api/applications/${app.id}/resume`}
-                    className="inline-flex h-9 items-center gap-2 rounded-md border border-border bg-card px-3 text-sm font-medium hover:bg-muted"
-                  >
-                    <Download className="size-4" /> Tải xuống
-                  </a>
+                  <div className="flex items-center gap-2">
+                    {canReparse && <ParseAction appId={app.id} />}
+                    <a
+                      href={`/api/applications/${app.id}/resume`}
+                      className="inline-flex h-9 items-center gap-2 rounded-md border border-border bg-card px-3 text-sm font-medium hover:bg-muted"
+                    >
+                      <Download className="size-4" /> Tải xuống
+                    </a>
+                  </div>
                 </div>
               ) : (
                 <p className="text-sm text-muted-foreground">Chưa có file CV.</p>
               )}
+
+              {app.resumeFile?.parseStatus === "FAILED" &&
+                app.resumeFile.parseError && (
+                  <p className="mt-3 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+                    {app.resumeFile.parseError}
+                  </p>
+                )}
+
+              {app.resumeFile?.parseStatus === "SUCCESS" &&
+                app.resumeFile.parsedText && (
+                  <details className="mt-3 rounded-md border border-border bg-muted/40 p-3">
+                    <summary className="cursor-pointer text-sm font-medium">
+                      Nội dung đã phân tích
+                    </summary>
+                    <pre className="mt-2 max-h-72 overflow-auto whitespace-pre-wrap font-sans text-xs leading-relaxed text-muted-foreground">
+                      {app.resumeFile.parsedText}
+                    </pre>
+                  </details>
+                )}
             </CardContent>
           </Card>
 

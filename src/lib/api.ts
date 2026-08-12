@@ -17,8 +17,10 @@ const KNOWN_STATUS_BY_PREFIX: Array<[string, number]> = [
   // 404 - not found
   ["APP_NOT_FOUND", 404],
   ["JOB_NOT_FOUND", 404],
-  // 409 - conflict (trang thai dong)
+  ["RESUME_NOT_FOUND", 404],
+  // 409 - conflict (trang thai dong / parse khong cho phep)
   ["JOB_CLOSED", 409],
+  ["PARSE_NOT_ALLOWED", 409],
   // 422 - unprocessable (nghiep vu / input khong hop le)
   ["INVALID_TRANSITION", 422],
   ["UNSUPPORTED_FILE_TYPE", 422],

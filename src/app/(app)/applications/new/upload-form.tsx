@@ -18,7 +18,6 @@ import { Upload, FileText } from "lucide-react";
 const MAX_SIZE = 10 * 1024 * 1024;
 const ALLOWED_TYPES = [
   "application/pdf",
-  "application/msword",
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
 ];
 
@@ -45,7 +44,7 @@ export function UploadForm({
       return;
     }
     if (!ALLOWED_TYPES.includes(file.type)) {
-      setError("Định dạng không hỗ trợ. Chỉ chấp nhận PDF, DOC hoặc DOCX.");
+      setError("Định dạng không hỗ trợ. Chỉ chấp nhận PDF hoặc DOCX.");
       return;
     }
     if (file.size > MAX_SIZE) {
@@ -141,7 +140,7 @@ export function UploadForm({
                 id="resume"
                 name="resume"
                 type="file"
-                accept=".pdf,.doc,.docx"
+                accept=".pdf,.docx"
                 className="hidden"
                 onChange={(e) => setFileName(e.target.files?.[0]?.name ?? null)}
               />

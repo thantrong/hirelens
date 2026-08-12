@@ -19,7 +19,7 @@ export default async function NewApplicationPage({
       <div>
         <h1 className="text-2xl font-bold">Tải lên CV</h1>
         <p className="text-sm text-muted-foreground">
-          Nhập thông tin ứng viên và chọn file CV (PDF, DOC, DOCX — tối đa 10MB)
+          Nhập thông tin ứng viên và chọn file CV (PDF, DOCX — tối đa 10MB)
         </p>
       </div>
       <UploadForm jobs={jobs.map((j) => ({ id: j.id, title: j.title }))} initialJobId={sp.jobId} />

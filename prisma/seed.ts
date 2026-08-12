@@ -126,6 +126,35 @@ async function main() {
     },
   });
 
+  // Phase 3: ResumeFile co parsedText (demo) de detail page hien thi noi dung
+  // da phan tich. storageKey la demo (khong co file thuc tren disk).
+  await prisma.resumeFile.create({
+    data: {
+      applicationId: app1.id,
+      fileName: "cv-nguyen-van-a.pdf",
+      storageKey: "seed-demo/app1.pdf",
+      fileType: "application/pdf",
+      fileSize: 5120,
+      parseStatus: "SUCCESS",
+      parsedText:
+        "Nguyen Van A\nHo Chi Minh\nEmail: a@example.com\nPhone: 0901 111 111\n\nKINH NGHIEM LAM VIEC\nFrontend Engineer - ABC Company (2021 - nay)\n- Phat trien ung dung web voi React / Next.js / TypeScript.\n- Toi uu hieu nang, tang Core Web Vitals.\n\nKY NANG\nReact, TypeScript, Next.js, Tailwind CSS, Testing, PostgreSQL",
+      uploadedById: recruiter.id,
+    },
+  });
+  await prisma.resumeFile.create({
+    data: {
+      applicationId: app2.id,
+      fileName: "cv-tran-thi-b.pdf",
+      storageKey: "seed-demo/app2.pdf",
+      fileType: "application/pdf",
+      fileSize: 4608,
+      parseStatus: "SUCCESS",
+      parsedText:
+        "Tran Thi B\nHa Noi\nEmail: b@example.com\nPhone: 0902 222 222\n\nKY NANG\nSQL, Excel, Python, Tableau, Power BI\n\nKINH NGHIEM\nData Analyst - XYZ Company (2020 - nay)\n- Phan tich du lieu kinh doanh, xay dung dashboard.",
+      uploadedById: recruiter.id,
+    },
+  });
+
   await prisma.recruiterNote.create({
     data: {
       applicationId: app1.id,
