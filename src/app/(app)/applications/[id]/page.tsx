@@ -1,8 +1,7 @@
 import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/session";
 import { getApplicationForUser } from "@/services/application.service";
-import { canTransition, HR_STATUSES } from "@/domain/transitions";
-import { StatusActions } from "./status-actions";
+import { allowedHrDecisions } from "@/domain/transitions";
 import { DecisionForm } from "./decision-form";
 import { NoteForm } from "./note-form";
 import { LinkButton } from "@/components/ui/link-button";
@@ -38,7 +37,13 @@ export default async function ApplicationDetailPage({
   const app = await getApplicationForUser(id, user);
   if (!app) notFound();
 
-  const allowed = HR_STATUSES.filter((s) => canTransition(app.status, s, "hr"));
+  const allowedDecisions = allowedHrDecisions(app.status);
+  const lockedMessage =
+    app.status === "UPLOADED"
+      ? "Hồ sơ cần được phân tích xong trước khi có thể quyết định."
+      : app.status === "REJECTED"
+        ? "Hồ sơ đã bị từ chối, không còn quyết định nào được phép."
+        : undefined;
   const kb = app.resumeFile
     ? `${(app.resumeFile.fileSize / 1024).toFixed(0)} KB`
     : "";
@@ -74,16 +79,6 @@ export default async function ApplicationDetailPage({
 
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="space-y-6 lg:col-span-2">
-          {/* Status actions */}
-          <Card>
-            <CardHeader>
-              <CardTitle>Cập nhật trạng thái</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <StatusActions appId={app.id} allowed={allowed} />
-            </CardContent>
-          </Card>
-
           {/* Resume */}
           <Card>
             <CardHeader>
@@ -122,7 +117,7 @@ export default async function ApplicationDetailPage({
               <CardTitle>Quyết định tuyển dụng</CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
-              <DecisionForm appId={app.id} />
+              <DecisionForm appId={app.id} allowed={allowedDecisions} lockedMessage={lockedMessage} />
               {app.decisions.length === 0 ? (
                 <p className="text-sm text-muted-foreground">
                   Chưa có quyết định nào.

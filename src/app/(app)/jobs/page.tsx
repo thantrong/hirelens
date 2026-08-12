@@ -1,5 +1,5 @@
 import { requireUser } from "@/lib/session";
-import { listJobs } from "@/services/job.service";
+import { listJobs, parseJobsQuery } from "@/services/job.service";
 import { JobFilters } from "./job-filters";
 import { LinkButton } from "@/components/ui/link-button";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -23,11 +23,8 @@ export default async function JobsPage({
 }) {
   const user = await requireUser();
   const sp = await searchParams;
-
-  const jobs = await listJobs(user, {
-    status: sp.status,
-    search: sp.search,
-  });
+  const query = parseJobsQuery(sp);
+  const jobs = await listJobs(user, query);
 
   const fmtDate = (d: Date) => new Date(d).toLocaleDateString("vi-VN");
 
@@ -45,7 +42,7 @@ export default async function JobsPage({
         </LinkButton>
       </div>
 
-      <JobFilters initialStatus={sp.status ?? ""} initialSearch={sp.search ?? ""} />
+      <JobFilters initialStatus={query.status ?? ""} initialSearch={query.search ?? ""} />
 
       {jobs.length === 0 ? (
         <EmptyState

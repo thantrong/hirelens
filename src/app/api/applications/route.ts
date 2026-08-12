@@ -7,6 +7,7 @@ import {
   ListApplicationsQuerySchema,
 } from "@/services/application.service";
 import { enqueueResumeParse } from "@/infrastructure/queue/job-queue";
+import { ALLOWED_RESUME_TYPES, MAX_RESUME_SIZE } from "@/services/resume.service";
 import { handleServiceError } from "@/lib/api";
 
 // GET /api/applications?jobId=&status=&recommendation=&search=&page=&pageSize=
@@ -50,6 +51,15 @@ export async function POST(req: NextRequest) {
     // P1.4: resume la BAT BUOC. Thieu file -> 400, khong tao DB record nao.
     if (!resumeFile || typeof resumeFile === "string" || resumeFile.size === 0) {
       return NextResponse.json({ error: "RESUME_REQUIRED" }, { status: 400 });
+    }
+    // P2.2: Reject truoc khi buffer toan bo file vao RAM. Size + MIME kiem
+    // tra o day (metadata co san), magic bytes van duoc kiem tra trong service
+    // sau khi da doc buffer co kich thuoc cho phep.
+    if (resumeFile.size > MAX_RESUME_SIZE) {
+      return NextResponse.json({ error: "FILE_TOO_LARGE" }, { status: 422 });
+    }
+    if (!ALLOWED_RESUME_TYPES.has(resumeFile.type)) {
+      return NextResponse.json({ error: "UNSUPPORTED_FILE_TYPE" }, { status: 422 });
     }
     const buffer = Buffer.from(await resumeFile.arrayBuffer());
     const fileMeta = { name: resumeFile.name, type: resumeFile.type, size: resumeFile.size };

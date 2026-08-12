@@ -1,15 +1,8 @@
 import { prisma } from "@/lib/prisma";
 import { z } from "zod";
 import { HrDecisionTypeSchema } from "@/domain/enums";
-import { canTransition } from "@/domain/transitions";
+import { canTransition, DECISION_TO_STATUS } from "@/domain/transitions";
 import type { AuthContext } from "@/services/job.service";
-
-const DECISION_TO_STATUS = {
-  SHORTLIST: "SHORTLISTED",
-  INTERVIEW: "INTERVIEW",
-  REJECT: "REJECTED",
-  HOLD: "HOLD",
-} as const;
 
 export const CreateDecisionInputSchema = z.object({
   decision: HrDecisionTypeSchema,

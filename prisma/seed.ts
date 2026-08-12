@@ -143,6 +143,63 @@ async function main() {
     },
   });
 
+  // P2.1: currentScore/currentRecommendation la snapshot cua AiEvaluation hien
+  // tai. Seed phai tao AiEvaluation khop de giu invariant (khong co score ma
+  // khong co evaluation SUCCESS/isCurrent).
+  await prisma.aiEvaluation.create({
+    data: {
+      applicationId: app1.id,
+      model: "seed-demo",
+      status: "SUCCESS",
+      isCurrent: true,
+      schemaVersion: "v1",
+      score: 82,
+      recommendation: "STRONG_FIT",
+      summary: "Phu hop manh voi JD (Next.js, TypeScript).",
+      matchedSkills: ["Next.js", "TypeScript"],
+      missingSkills: ["GraphQL"],
+      strengths: ["Kinh nghiem full-stack, tao hinh truc quan tot."],
+      weaknesses: [],
+      interviewQuestions: ["Hay giai thich cach toi uu React Server Components."],
+      reasoning: "Seed demo - du lieu mau cho Phase 4.",
+    },
+  });
+  await prisma.aiEvaluation.create({
+    data: {
+      applicationId: app2.id,
+      model: "seed-demo",
+      status: "SUCCESS",
+      isCurrent: true,
+      schemaVersion: "v1",
+      score: 74,
+      recommendation: "POTENTIAL_FIT",
+      summary: "Co tien nang, thieu mot vai ky nang then chot.",
+      matchedSkills: ["React"],
+      missingSkills: ["Next.js", "TypeScript"],
+      strengths: ["Tu duy san pham tot."],
+      weaknesses: [],
+      interviewQuestions: ["Ban da lam viec voi SSR nhu the nao?"],
+      reasoning: "Seed demo - du lieu mau cho Phase 4.",
+    },
+  });
+
+  // P2.1 assertion: khong duoc ton tai Application co score ma khong co
+  // AiEvaluation SUCCESS + isCurrent tuong ung.
+  const scored = await prisma.application.findMany({
+    where: { currentScore: { not: null } },
+    select: { id: true },
+  });
+  for (const a of scored) {
+    const ok = await prisma.aiEvaluation.count({
+      where: { applicationId: a.id, status: "SUCCESS", isCurrent: true },
+    });
+    if (ok === 0) {
+      throw new Error(
+        `Seed integrity: application ${a.id} has currentScore but no SUCCESS/current AiEvaluation`,
+      );
+    }
+  }
+
   console.log("Seed done:");
   console.log("  admin@hirelens.dev / password123  (ADMIN)");
   console.log("  recruiter@hirelens.dev / password123  (RECRUITER)");

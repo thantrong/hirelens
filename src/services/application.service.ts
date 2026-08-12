@@ -157,20 +157,6 @@ export async function getApplicationForUser(appId: string, user: AuthContext) {
   return app;
 }
 
-// P1.2: HR path - actor co dinh "hr". Chi cho phep transition den HR status.
-// Khong nhan actor tu client.
-export async function transitionApplicationStatus(
-  appId: string,
-  user: AuthContext,
-  to: ApplicationStatus,
-) {
-  const parsed = ApplicationStatusSchema.parse(to);
-  const app = await getApplicationForUser(appId, user);
-  if (!app) throw new Error("APP_NOT_FOUND_OR_FORBIDDEN");
-  if (!canTransition(app.status, parsed, "hr")) throw new Error("INVALID_TRANSITION");
-  return prisma.application.update({ where: { id: appId }, data: { status: parsed } });
-}
-
 // P1.2: System path - CHI goi tu internal parser/evaluation workflow (Phase 3/4).
 // Khong co route public nao toi ham nay.
 export async function transitionApplicationStatusSystem(appId: string, to: ApplicationStatus) {

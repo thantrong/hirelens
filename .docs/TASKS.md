@@ -17,6 +17,19 @@ Review source: `.docs/IMPLEMENTATION_REVIEW_BY_CODEX.md`
 - [x] Add focused tests for the four P1 findings.
 - [x] Run full verification and fill in Agent Response in the review file.
 
+## Phase 2 Functional Review Gate
+
+Review source: `.docs/PHASE_2_REVIEW_BY_CODEX.md`
+
+- [x] P1.1 Route every HR status transition through HrDecision history.
+- [x] P1.2 Render only decisions allowed by the current Application status.
+- [x] P1.3 Validate Job page filters and stop exposing internal errors.
+- [x] Add focused regression tests for P1.1-P1.3.
+- [x] Resolve P2 seed evaluation inconsistency.
+- [x] Reject oversized uploads before buffering the file.
+- [x] Run full verification and fill in Agent Response in the Phase 2 review.
+
+
 
 ## Phase 0 - Foundation (DONE)
 

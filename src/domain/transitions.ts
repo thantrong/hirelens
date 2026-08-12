@@ -3,6 +3,7 @@
 // HR dat:     SHORTLISTED / INTERVIEW / REJECTED / HOLD.
 // Application.status is a workflow state, not the final hiring decision.
 // Chi tiet quyet dinh HR nam trong HrDecision.
+import { HrDecisionTypeSchema, type HrDecisionType } from "./enums";
 import type { ApplicationStatus } from "./enums";
 
 export type StatusActor = "system" | "hr";
@@ -50,4 +51,21 @@ export function canTransition(
   }
   // actor === "hr": HR khong duoc dat system status, chi dat decision status
   return HR_STATUSES.includes(to);
+}
+
+// Map quyet dinh HR -> ApplicationStatus tuong ung. Single source of truth cho
+// DecisionService (ghi history) va DecisionForm (render cac lua chon hop le).
+export const DECISION_TO_STATUS: Record<HrDecisionType, ApplicationStatus> = {
+  SHORTLIST: "SHORTLISTED",
+  INTERVIEW: "INTERVIEW",
+  REJECT: "REJECTED",
+  HOLD: "HOLD",
+};
+
+// Cac quyet dinh HR hop le tu mot trang thai hien tai (actor = "hr").
+// REJECTED/UPLOADED -> [] ; PARSED/SCREENED -> ca 4 ; SHORTLISTED/INTERVIEW/HOLD -> 2.
+export function allowedHrDecisions(from: ApplicationStatus): HrDecisionType[] {
+  return HrDecisionTypeSchema.options.filter((d) =>
+    canTransition(from, DECISION_TO_STATUS[d], "hr"),
+  );
 }

@@ -6,7 +6,8 @@ You are the coding agent in VS Code for this project.
 
 Read these files first:
 
-- `.docs/IMPLEMENTATION_REVIEW_BY_CODEX.md` (current blocking review; read first)
+- `.docs/PHASE_2_REVIEW_BY_CODEX.md` (current blocking review; read first)
+- `.docs/IMPLEMENTATION_REVIEW_BY_CODEX.md` (resolved Phase 1 review)
 - `.docs/PROJECT_BRIEF.md`
 - `.docs/SYSTEM_DESIGN.md`
 - `.docs/DATABASE_DESIGN.md`
@@ -14,13 +15,13 @@ Read these files first:
 
 ## Current Instruction
 
-Phase 1 implementation has been reviewed. Resolve every P1 finding in
-`.docs/IMPLEMENTATION_REVIEW_BY_CODEX.md` before starting Phase 2 GUI work.
+Phase 2 implementation has been functionally reviewed. Resolve every P1 finding
+in `.docs/PHASE_2_REVIEW_BY_CODEX.md` before continuing Phase 3 Resume Parsing.
 
-After the fixes, fill in the `Agent Response` section in that review with the
-files changed, verification results and any remaining risks. Do not mark a
-finding resolved based only on a successful build; verify its acceptance
-criteria.
+After the fixes, fill in the `Agent Response` section of the Phase 2 review with
+the files changed, test/browser verification results and remaining risks. Do not
+mark a finding resolved based only on a successful build; verify every acceptance
+criterion, especially HrDecision audit consistency.
 
 ## Project
 

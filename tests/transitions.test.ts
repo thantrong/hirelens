@@ -1,7 +1,7 @@
 // P2.4: Unit test canTransition - khong can DB.
 // Dac biet: system va HR khong duoc chiem quyen cua nhau.
 import { describe, it, expect } from "vitest";
-import { canTransition, SYSTEM_STATUSES, HR_STATUSES } from "@/domain/transitions";
+import { canTransition, allowedHrDecisions, DECISION_TO_STATUS, SYSTEM_STATUSES, HR_STATUSES } from "@/domain/transitions";
 import type { ApplicationStatus } from "@/domain/enums";
 
 describe("canTransition", () => {
@@ -54,6 +54,46 @@ describe("canTransition", () => {
       expect(inSystem || inHr).toBe(true);
       // khong trang thai nao nam o ca hai nhom
       expect(inSystem && inHr).toBe(false);
+    }
+  });
+});
+
+// P1.2 acceptance: DecisionForm chi render nhung quyet dinh hop le theo trang thai.
+describe("allowedHrDecisions", () => {
+  it("UPLOADED: khong co quyet dinh nao (can parse xong truoc)", () => {
+    expect(allowedHrDecisions("UPLOADED")).toEqual([]);
+  });
+
+  it("PARSED/SCREENED: ca 4 quyet dinh", () => {
+    expect(allowedHrDecisions("PARSED")).toEqual(["SHORTLIST", "INTERVIEW", "REJECT", "HOLD"]);
+    expect(allowedHrDecisions("SCREENED")).toEqual(["SHORTLIST", "INTERVIEW", "REJECT", "HOLD"]);
+  });
+
+  it("SHORTLISTED: chi INTERVIEW va REJECT", () => {
+    expect(allowedHrDecisions("SHORTLISTED")).toEqual(["INTERVIEW", "REJECT"]);
+  });
+
+  it("INTERVIEW: chi SHORTLIST va REJECT", () => {
+    expect(allowedHrDecisions("INTERVIEW")).toEqual(["SHORTLIST", "REJECT"]);
+  });
+
+  it("HOLD: chi SHORTLIST va REJECT", () => {
+    expect(allowedHrDecisions("HOLD")).toEqual(["SHORTLIST", "REJECT"]);
+  });
+
+  it("REJECTED: khong con quyet dinh nao (trang thai cuoi)", () => {
+    expect(allowedHrDecisions("REJECTED")).toEqual([]);
+  });
+
+  it("khong decision nao leak sang system status (bat bien P1.1)", () => {
+    const all: ApplicationStatus[] = [
+      "UPLOADED", "PARSED", "SCREENED", "SHORTLISTED", "INTERVIEW", "REJECTED", "HOLD",
+    ];
+    for (const from of all) {
+      for (const d of allowedHrDecisions(from)) {
+        expect(HR_STATUSES.includes(DECISION_TO_STATUS[d])).toBe(true);
+        expect(SYSTEM_STATUSES.includes(DECISION_TO_STATUS[d])).toBe(false);
+      }
     }
   });
 });

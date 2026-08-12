@@ -2,6 +2,7 @@
 import { describe, it, expect, beforeAll, afterEach } from "vitest";
 import { prisma } from "@/lib/prisma";
 import { createDecision } from "@/services/decision.service";
+import { DECISION_TO_STATUS } from "@/domain/transitions";
 import { resetDb, createUser, createJob, createCandidate, createApplication, createAiEvaluation, authCtx } from "./helpers";
 
 describe("Decision service", () => {
@@ -82,5 +83,48 @@ describe("Decision service", () => {
     await expect(
       createDecision(app.id, authCtx(intruder), { decision: "SHORTLIST" }),
     ).rejects.toThrow("FORBIDDEN");
+  });
+  it("P1.1: status va HrDecision moi nhat luon dong nhat (audit consistency)", async () => {
+    const recruiter = await createUser("d5@test.dev", "RECRUITER");
+    const job = await createJob(recruiter.id);
+    const cand = await createCandidate("df@test.dev");
+    const app = await createApplication(job.id, cand.id, "PARSED");
+
+    await createDecision(app.id, authCtx(recruiter), {
+      decision: "INTERVIEW",
+      reason: "kha tot",
+    });
+
+    const appAfter = await prisma.application.findUnique({ where: { id: app.id } });
+    expect(appAfter!.status).toBe("INTERVIEW");
+
+    const history = await prisma.hrDecision.findMany({
+      where: { applicationId: app.id },
+      orderBy: { createdAt: "desc" },
+    });
+    expect(history).toHaveLength(1);
+    expect(history[0].decision).toBe("INTERVIEW");
+    // Invariant: Application.status == DECISION_TO_STATUS[decision moi nhat]
+    expect(appAfter!.status).toBe(DECISION_TO_STATUS[history[0].decision]);
+  });
+
+  it("P1.1: moi decision hop le deu ghi dung 1 HrDecision (khong path nao doi status ma khong co history)", async () => {
+    const recruiter = await createUser("d6@test.dev", "RECRUITER");
+    const job = await createJob(recruiter.id);
+    const cand = await createCandidate("dg@test.dev");
+    const app = await createApplication(job.id, cand.id, "SCREENED");
+
+    // Chuoi hop le: SCREENED -> SHORTLIST (SHORTLISTED) -> INTERVIEW
+    for (const decision of ["SHORTLIST", "INTERVIEW"] as const) {
+      await createDecision(app.id, authCtx(recruiter), { decision });
+    }
+    const appAfter = await prisma.application.findUnique({ where: { id: app.id } });
+    expect(appAfter!.status).toBe("INTERVIEW");
+    const history = await prisma.hrDecision.findMany({
+      where: { applicationId: app.id },
+      orderBy: { createdAt: "asc" },
+    });
+    expect(history).toHaveLength(2);
+    expect(appAfter!.status).toBe(DECISION_TO_STATUS[history[history.length - 1].decision]);
   });
 });

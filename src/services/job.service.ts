@@ -36,16 +36,18 @@ export function jobScope(user: AuthContext): Prisma.JobWhereInput {
   return user.role === "ADMIN" ? {} : { createdById: user.id };
 }
 
+// P1.3: listJobs chi nhan query DA VALIDATE (typed). Khong con nhan chuoi
+// status bat ky -> khong the gay PrismaClientValidationError tu filter.
 export async function listJobs(
   user: AuthContext,
-  opts: { status?: string; search?: string } = {},
+  query: Partial<ListJobsQuery> = {},
 ) {
   const where: Prisma.JobWhereInput = jobScope(user);
-  if (opts.status) where.status = opts.status as Prisma.JobWhereInput["status"];
-  if (opts.search) {
+  if (query.status) where.status = query.status;
+  if (query.search) {
     where.OR = [
-      { title: { contains: opts.search, mode: "insensitive" } },
-      { department: { contains: opts.search, mode: "insensitive" } },
+      { title: { contains: query.search, mode: "insensitive" } },
+      { department: { contains: query.search, mode: "insensitive" } },
     ];
   }
   return prisma.job.findMany({
@@ -116,4 +118,18 @@ export async function setJobStatus(
   const job = await getJobForUser(jobId, user);
   if (!job) throw new Error("JOB_NOT_FOUND_OR_FORBIDDEN");
   return prisma.job.update({ where: { id: jobId }, data: { status } });
+}
+
+// P1.3: Parse search params tu Jobs page. Invalid value (vd status=INVALID) ->
+// tra ve safe defaults ({}), khong bao gio dua vao Prisma. Page dung ham nay
+// thay vi truyen raw searchParams.
+export function parseJobsQuery(sp: {
+  status?: string;
+  search?: string;
+}): Partial<ListJobsQuery> {
+  const parsed = ListJobsQuerySchema.safeParse({
+    status: sp.status || undefined,
+    search: sp.search || undefined,
+  });
+  return parsed.success ? parsed.data : {};
 }

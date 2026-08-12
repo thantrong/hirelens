@@ -5,9 +5,9 @@ import { prisma } from "@/lib/prisma";
 import {
   createApplicationWithResume,
   listApplicationsForUser,
-  transitionApplicationStatus,
   ListApplicationsQuerySchema,
 } from "@/services/application.service";
+import { createDecision } from "@/services/decision.service";
 import { fileStorage } from "@/infrastructure/storage/file-storage";
 import { resetDb, createUser, createJob, createCandidate, createApplication, validPdfResume, authCtx } from "./helpers";
 
@@ -140,19 +140,24 @@ describe("Application service", () => {
     expect(forAdmin.total).toBe(2);
   });
 
-  it("P1.2: HR chi dat duoc HR status qua endpoint; khong dat duoc system status", async () => {
+  it("P1.1: HR decision duy nhat qua createDecision - ghi HrDecision + status dong nhat; khong con path PATCH status rieng", async () => {
     const recruiter = await createUser("r5@test.dev", "RECRUITER");
     const job = await createJob(recruiter.id);
     const cand = await createCandidate("r5cand@test.dev");
     const app = await createApplication(job.id, cand.id, "PARSED");
 
-    // HR dat SHORTLISTED - hop le
-    await transitionApplicationStatus(app.id, authCtx(recruiter), "SHORTLISTED");
-    expect((await prisma.application.findUnique({ where: { id: app.id } }))!.status).toBe("SHORTLISTED");
+    // HR quyet dinh SHORTLIST -> ghi dung 1 HrDecision + status SHORTLISTED
+    await createDecision(app.id, authCtx(recruiter), { decision: "SHORTLIST", reason: "ok" });
+    const after = await prisma.application.findUnique({ where: { id: app.id } });
+    expect(after!.status).toBe("SHORTLISTED");
+    const history = await prisma.hrDecision.findMany({ where: { applicationId: app.id } });
+    expect(history).toHaveLength(1);
+    expect(history[0].decision).toBe("SHORTLIST");
 
-    // HR co gang dat PARSED/SCREENED (system status) - phai fail
+    // Transition ve cung trang thai qua createDecision - bi chan (khong tao history trung)
     await expect(
-      transitionApplicationStatus(app.id, authCtx(recruiter), "PARSED"),
+      createDecision(app.id, authCtx(recruiter), { decision: "SHORTLIST" }),
     ).rejects.toThrow("INVALID_TRANSITION");
+    expect(await prisma.hrDecision.count({ where: { applicationId: app.id } })).toBe(1);
   });
 });
