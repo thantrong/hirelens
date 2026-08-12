@@ -1,0 +1,78 @@
+import { NextRequest, NextResponse } from "next/server";
+import { auth } from "@/auth";
+import { getAuthContext } from "@/lib/session";
+import {
+  createApplicationWithResume,
+  listApplicationsForUser,
+  ListApplicationsQuerySchema,
+} from "@/services/application.service";
+import { enqueueResumeParse } from "@/infrastructure/queue/job-queue";
+import { handleServiceError } from "@/lib/api";
+
+// GET /api/applications?jobId=&status=&recommendation=&search=&page=&pageSize=
+export async function GET(req: NextRequest) {
+  const session = await auth();
+  const user = getAuthContext(session);
+  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  try {
+    // P2.1: Zod validate query - invalid tra 400
+    const sp = req.nextUrl.searchParams;
+    const query = ListApplicationsQuerySchema.parse({
+      jobId: sp.get("jobId") ?? undefined,
+      status: sp.get("status") ?? undefined,
+      recommendation: sp.get("recommendation") ?? undefined,
+      search: sp.get("search") ?? undefined,
+      page: sp.get("page") ?? undefined,
+      pageSize: sp.get("pageSize") ?? undefined,
+    });
+    const result = await listApplicationsForUser(user, query);
+    return NextResponse.json(result);
+  } catch (e) {
+    return handleServiceError(e);
+  }
+}
+
+// POST /api/applications  (multipart/form-data)
+// Upload flow: Candidate -> Application -> ResumeFile.
+// fields: jobId, fullName, email?, phone?, location?, resume (File)
+export async function POST(req: NextRequest) {
+  const session = await auth();
+  const user = getAuthContext(session);
+  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  try {
+    const form = await req.formData();
+    const jobId = String(form.get("jobId") ?? "");
+    if (!jobId) return NextResponse.json({ error: "jobId bat buoc" }, { status: 400 });
+
+    const resumeFile = form.get("resume");
+    // P1.4: resume la BAT BUOC. Thieu file -> 400, khong tao DB record nao.
+    if (!resumeFile || typeof resumeFile === "string" || resumeFile.size === 0) {
+      return NextResponse.json({ error: "RESUME_REQUIRED" }, { status: 400 });
+    }
+    const buffer = Buffer.from(await resumeFile.arrayBuffer());
+    const fileMeta = { name: resumeFile.name, type: resumeFile.type, size: resumeFile.size };
+
+    // Tao Application + ResumeFile atomic (file disk luu truoc, rollback neu fail)
+    const application = await createApplicationWithResume({
+      jobId,
+      user,
+      source: "upload",
+      candidate: {
+        fullName: String(form.get("fullName") ?? "").trim() || "Unknown Candidate",
+        email: String(form.get("email") ?? "").trim() || null,
+        phone: String(form.get("phone") ?? "").trim() || null,
+        location: String(form.get("location") ?? "").trim() || null,
+      },
+      resume: { name: fileMeta.name, type: fileMeta.type, size: fileMeta.size, buffer },
+    });
+
+    // Enqueue parse (MVP inline, Phase 3 se parse thuc). ResumeFile da ton tai.
+    await enqueueResumeParse(application.id);
+
+    return NextResponse.json({ application }, { status: 201 });
+  } catch (e) {
+    return handleServiceError(e);
+  }
+}

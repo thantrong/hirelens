@@ -7,3 +7,50 @@ This version has breaking changes — APIs, conventions, and file structure may 
 This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
 
 <!-- END:nextjs-agent-rules -->
+
+<!-- BEGIN:hirelens-context -->
+
+# HireLens — project context
+
+AI CV screening & candidate tracker. Business MVP (Phase 0–1) is done; AI comes later (Phase 4).
+
+## Stack (verified)
+
+- Next.js 16.3.0 (App Router, TS strict, `src/` dir, alias `@/*`), React 19
+- Prisma 7.9.1 + PostgreSQL 16 (Docker `hirelens-db`, port 5433)
+  - **Prisma 7 requires driver adapter**: `new PrismaPg({connectionString})` + `new PrismaClient({adapter})`
+  - Config in `prisma.config.ts` (NOT package.json#prisma); generator `prisma-client` outputs `src/generated/prisma`
+  - Client import: `@/generated/prisma/client`
+- Auth.js v5 (credentials, JWT, role in session), zod 4, bcryptjs, vitest (tests)
+
+## Commands
+
+```bash
+npm run dev          # dev server (localhost:3000)
+npm test             # vitest run (can docker DB chay; dung DB hirelens_test rieng)
+npm run lint         # eslint
+npm run build        # next build
+npx prisma migrate dev   # tao migration
+npx prisma db seed       # seed demo data
+docker compose up -d     # start postgres
+```
+
+## Architecture
+
+4 layers: `src/app/api` (routes) → `src/services` (use cases) → `src/domain` (pure: enums, transitions, AI types) → `src/infrastructure` (storage, queue).
+RBAC single-tenant: RECRUITER scoped by `createdById`; ADMIN sees all.
+State machine (`src/domain/transitions.ts`): system (`UPLOADED→PARSED→SCREENED`) only from internal workflow; HR only sets `SHORTLISTED/INTERVIEW/REJECTED/HOLD`. Public status endpoint is HR-only, actor is never taken from client.
+See `.docs/SYSTEM_DESIGN.md` for full design (10 ADRs) and `.docs/IMPLEMENTATION_REVIEW_BY_CODEX.md` for review status.
+
+## Test accounts
+
+- `admin@hirelens.dev` / `password123` (ADMIN)
+- `recruiter@hirelens.dev` / `password123` (RECRUITER)
+
+## Gotchas
+
+- zsh glob: quote paths containing `[id]` (e.g. `"src/app/api/applications/[id]/status/route.ts"`).
+- Upload is atomic: file saved to disk first, then one DB transaction; disk rolled back on failure.
+- Resume validation checks magic bytes (not just client MIME); allowed: pdf/doc/docx, max 10MB.
+
+<!-- END:hirelens-context -->

@@ -1,0 +1,20 @@
+services:
+  db:
+    image: postgres:16
+    container_name: hirelens-db
+    environment:
+      POSTGRES_USER: hirelens
+      POSTGRES_PASSWORD: hirelens
+      POSTGRES_DB: hirelens
+    ports:
+      - "5433:5432"
+    volumes:
+      - hirelens_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hirelens -d hirelens"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  hirelens_pgdata:

@@ -1,36 +1,80 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# HireLens — AI CV Screening & Candidate Tracker
 
-## Getting Started
+Hệ thống tuyển dụng: nhận CV, lọc ứng viên theo thang điểm, ra quyết định tuyển
+dụng có lưu lịch sử. Phase 1 = Business MVP (chưa có AI); AI screening sẽ được
+bật ở Phase 4.
 
-First, run the development server:
+## Kiến trúc
+
+- **Stack**: Next.js 16 (App Router, TS strict), Prisma 7 + PostgreSQL 16, Auth.js v5 (JWT), Zod.
+- **Phân lớp**: Presentation (`src/app/api`) → Services (`src/services`) → Domain pure (`src/domain`) → Infrastructure (`src/infrastructure`).
+- **RBAC single-tenant**: RECRUITER chỉ thấy dữ liệu của mình (`createdById`); ADMIN thấy tất cả.
+- **State machine** (`src/domain/transitions.ts`): system (`UPLOADED→PARSED→SCREENED`) chỉ gọi từ internal workflow; HR chỉ đặt `SHORTLISTED/INTERVIEW/REJECTED/HOLD`.
+- Thiết kế đầy đủ: [`.docs/SYSTEM_DESIGN.md`](.docs/SYSTEM_DESIGN.md) (10 ADR).
+
+## Yêu cầu
+
+- Node.js 20+ (đã test trên v25)
+- Docker (PostgreSQL 16)
+
+## Cài đặt
 
 ```bash
+# 1. Environment
+cp .env.example .env
+# sinh AUTH_SECRET: npx auth secret
+
+# 2. Database (container hirelens-db, port 5433)
+docker compose up -d
+
+# 3. Dependencies + migrate + seed
+npm install
+npx prisma migrate dev
+npx prisma db seed
+
+# 4. Chay dev server
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+# -> http://localhost:3000
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## Tài khoản demo
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+| Email | Mật khẩu | Vai trò |
+|-------|----------|---------|
+| `admin@hirelens.dev` | `password123` | ADMIN |
+| `recruiter@hirelens.dev` | `password123` | RECRUITER |
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## API chính
 
-## Learn More
+- `POST /api/auth/...` — đăng nhập (Auth.js credentials)
+- `GET|POST /api/jobs` · `GET|PATCH /api/jobs/:id` · `PATCH /api/jobs/:id/status`
+- `GET /api/applications` — danh sách (filter `jobId/status/recommendation/search`, phân trang)
+- `POST /api/applications` — upload CV (multipart, bắt buộc có file hợp lệ)
+- `GET /api/applications/:id` · `PATCH /api/applications/:id/status` (HR transition)
+- `POST /api/applications/:id/decisions` · `POST /api/applications/:id/notes`
+- `GET /api/applications/:id/resume` — download CV (private, authorization)
 
-To learn more about Next.js, take a look at the following resources:
+## Test
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+```bash
+npm test        # vitest run (cần docker DB đang chạy - dùng test DB hirelens_test riêng)
+npm run lint
+npm run build
+```
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Lộ trình
 
-## Deploy on Vercel
+1. ✅ **Phase 0–1**: Foundation + Business MVP (backend, auth, RBAC, state machine)
+2. ⏳ **Phase 2**: GUI & Dashboard
+3. **Phase 3**: Resume parsing (PDF/DOCX)
+4. **Phase 4**: AI screening (provider)
+5. **Phase 5**: Polish + Deploy (Vercel + Neon/Railway)
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## Thư mục
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- `.docs/` — tài liệu thiết kế + review (xem để hiểu quyết định kiến trúc)
+- `prisma/` — schema + migrations + seed
+- `src/domain/` — enums (Zod), state machine, types AI (pure, không phụ thuộc DB)
+- `src/services/` — use cases
+- `src/infrastructure/` — storage (disk, PII-safe), queue (stub)
+- `tests/` — unit + integration tests (Vitest)

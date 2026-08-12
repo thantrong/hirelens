@@ -1,0 +1,236 @@
+// HireLens - Prisma Schema (Phase 1 MVP)
+// Design: .docs/SYSTEM_DESIGN.md + review Codex (.docs/SYSTEM_DESIGN_REVIEW_BY_CODEX.md)
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ============================================================
+// Enums
+// ============================================================
+// Chu y (ADR-007): ApplicationStatus, FitRecommendation, HrDecisionType
+// la Prisma enum MVP + TS/Zod mirror trong src/domain/enums.ts
+// (single source of truth - chi doc tu file do, khong hard-code).
+
+enum UserRole {
+  ADMIN
+  RECRUITER
+}
+
+enum JobLevel {
+  INTERN
+  FRESHER
+  JUNIOR
+  MIDDLE
+  SENIOR
+}
+
+enum JobStatus {
+  OPEN
+  CLOSED
+}
+
+enum ParseStatus {
+  PENDING
+  SUCCESS
+  FAILED
+}
+
+// Application.status is a workflow state, not the final hiring decision.
+// System dat: UPLOADED / PARSED / SCREENED.
+// HR dat: SHORTLISTED / INTERVIEW / REJECTED / HOLD.
+// Chi tiet quyet dinh HR nam trong HrDecision.
+enum ApplicationStatus {
+  UPLOADED
+  PARSED
+  SCREENED
+  SHORTLISTED
+  INTERVIEW
+  REJECTED
+  HOLD
+}
+
+enum FitRecommendation {
+  STRONG_FIT
+  POTENTIAL_FIT
+  NOT_FIT
+  UNKNOWN
+}
+
+enum HrDecisionType {
+  SHORTLIST
+  INTERVIEW
+  REJECT
+  HOLD
+}
+
+enum AiEvaluationStatus {
+  PENDING
+  SUCCESS
+  FAILED
+}
+
+// ============================================================
+// Models
+// ============================================================
+
+model User {
+  id           String   @id @default(cuid())
+  name         String
+  email        String   @unique
+  passwordHash String // bcrypt/argon2, khong bao gio plain text
+  role         UserRole @default(RECRUITER)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  jobs          Job[]
+  uploadedFiles ResumeFile[]
+  notes         RecruiterNote[]
+  decisions     HrDecision[]
+}
+
+model Job {
+  id                 String   @id @default(cuid())
+  title              String
+  department         String?
+  level              JobLevel @default(MIDDLE)
+  description        String?
+  requiredSkills     Json?
+  niceToHaveSkills   Json?
+  minYearsExperience Int      @default(0)
+  status             JobStatus @default(OPEN)
+  createdById        String
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  createdBy    User          @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  applications Application[]
+
+  @@index([createdById])
+  @@index([status])
+}
+
+// Candidate KHONG so huu score. Score thuoc Application.
+model Candidate {
+  id           String   @id @default(cuid())
+  fullName     String
+  email        String?  @unique // nullable -> Postgres cho phep nhieu NULL (dedup theo email khi co)
+  phone        String?
+  location     String?
+  linkedinUrl  String?
+  githubUrl    String?
+  portfolioUrl String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  applications Application[]
+}
+
+// Application la entity trung tam.
+model Application {
+  id                    String               @id @default(cuid())
+  jobId                 String
+  candidateId           String
+  status                ApplicationStatus    @default(UPLOADED)
+  source                String?
+  currentScore          Int? // snapshot cua AiEvaluation current (writer duy nhat: EvaluationService)
+  currentRecommendation FitRecommendation    @default(UNKNOWN)
+  createdAt             DateTime             @default(now())
+  updatedAt             DateTime             @updatedAt
+
+  job         Job             @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  candidate   Candidate       @relation(fields: [candidateId], references: [id], onDelete: Restrict)
+  resumeFile  ResumeFile?
+  evaluations AiEvaluation[]
+  decisions   HrDecision[]
+  notes       RecruiterNote[]
+
+  @@index([jobId, status])
+  @@index([jobId, currentScore(sort: Desc)])
+  @@index([jobId, currentRecommendation])
+  @@index([candidateId])
+}
+
+model ResumeFile {
+  id            String      @id @default(cuid())
+  applicationId String      @unique // 1 Application - 1 ResumeFile (MVP)
+  fileName      String
+  storageKey    String // private storage path/key, KHONG luu public URL
+  fileType      String
+  fileSize      Int
+  parsedText    String?
+  parseStatus   ParseStatus @default(PENDING)
+  parseError    String?
+  uploadedById  String
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  application Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  uploadedBy  User        @relation(fields: [uploadedById], references: [id], onDelete: Restrict)
+}
+
+// History append-only cua AI. Snapshot hien tai nam tren Application.
+model AiEvaluation {
+  id                 String              @id @default(cuid())
+  applicationId      String
+  model              String?
+  status             AiEvaluationStatus  @default(PENDING)
+  isCurrent          Boolean             @default(false)
+  errorMessage       String?
+  promptVersion      String?
+  schemaVersion      String?
+  inputHash          String?
+  score              Int?
+  recommendation     FitRecommendation?
+  summary            String?
+  matchedSkills      Json?
+  missingSkills      Json?
+  strengths          Json?
+  weaknesses         Json?
+  experienceLevel    String?
+  interviewQuestions Json?
+  reasoning          String?
+  rawResultJson      Json?
+  createdAt          DateTime            @default(now())
+
+  application Application    @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  decisions   HrDecision[]
+
+  @@index([applicationId, isCurrent])
+  @@unique([applicationId, promptVersion, inputHash])
+}
+
+model HrDecision {
+  id              String         @id @default(cuid())
+  applicationId   String
+  aiEvaluationId  String? // nullable: HR co the quyet dinh khi chua co AI
+  decision        HrDecisionType
+  reason          String?
+  aiWasHelpful    Boolean?
+  aiAccuracyRating Int?
+  decidedById     String
+  createdAt       DateTime       @default(now())
+
+  application  Application   @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  aiEvaluation AiEvaluation? @relation(fields: [aiEvaluationId], references: [id], onDelete: SetNull)
+  decidedBy    User          @relation(fields: [decidedById], references: [id], onDelete: Restrict)
+
+  @@index([applicationId, createdAt(sort: Desc)])
+}
+
+model RecruiterNote {
+  id            String   @id @default(cuid())
+  applicationId String
+  authorId      String
+  content       String
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  application Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  author      User        @relation(fields: [authorId], references: [id], onDelete: Restrict)
+}
