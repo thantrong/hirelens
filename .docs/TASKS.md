@@ -2,7 +2,7 @@
 
 ## Current Phase
 
-Phase 1: Business MVP and database design - REVIEW BLOCKED.
+Phase 3: Resume Parsing.
 
 Build the system so it works without AI first, then add AI screening later.
 
@@ -10,14 +10,13 @@ Build the system so it works without AI first, then add AI screening later.
 
 Review source: `.docs/IMPLEMENTATION_REVIEW_BY_CODEX.md`
 
-- [ ] P1.1 Fix Git ignore rule hiding FileStorage source code.
-- [ ] P1.2 Remove client-controlled system actor from public status API.
-- [ ] P1.3 Validate AiEvaluation belongs to the decided Application.
-- [ ] P1.4 Require Resume before creating/enqueueing an upload Application.
-- [ ] Add focused tests for the four P1 findings.
-- [ ] Run full verification and fill in Agent Response in the review file.
+- [x] P1.1 Fix Git ignore rule hiding FileStorage source code.
+- [x] P1.2 Remove client-controlled system actor from public status API.
+- [x] P1.3 Validate AiEvaluation belongs to the decided Application.
+- [x] P1.4 Require Resume before creating/enqueueing an upload Application.
+- [x] Add focused tests for the four P1 findings.
+- [x] Run full verification and fill in Agent Response in the review file.
 
-Do not start Phase 2 until this gate is complete.
 
 ## Phase 0 - Foundation (DONE)
 
@@ -56,17 +55,17 @@ Tasks:
 
 Tasks:
 
-- [ ] Build login screen.
-- [ ] Build dashboard.
-- [ ] Build job list.
-- [ ] Build create job screen.
-- [ ] Build job detail screen.
-- [ ] Build upload CV screen.
-- [ ] Build candidate ranking table.
-- [ ] Build application detail page.
-- [ ] Add filters and sorting.
-- [ ] Add status badges.
-- [ ] Add empty/loading/error states.
+- [x] Build login screen.
+- [x] Build dashboard.
+- [x] Build job list.
+- [x] Build create job screen.
+- [x] Build job detail screen.
+- [x] Build upload CV screen.
+- [x] Build candidate ranking table.
+- [x] Build application detail page.
+- [x] Add filters and sorting.
+- [x] Add status badges.
+- [x] Add empty/loading/error states.
 
 ## Phase 3 - Resume Parsing
 

@@ -18,12 +18,13 @@ export interface CreateApplicationWithResumeInput {
 
 // P2.1: Zod validate query filter - invalid tra 400, khong tra 500.
 export const ListApplicationsQuerySchema = z.object({
-  jobId: z.string().uuid().optional(),
+  jobId: z.string().min(1).max(100).optional(), // cuid, khong phai uuid
   status: ApplicationStatusSchema.optional(),
   recommendation: FitRecommendationSchema.optional(),
   search: z.string().max(200).optional(),
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(20),
+  sort: z.enum(["SCORE", "NEWEST"]).optional(),
 });
 export type ListApplicationsQuery = z.infer<typeof ListApplicationsQuerySchema>;
 
@@ -95,8 +96,8 @@ export async function createApplicationWithResume(input: CreateApplicationWithRe
 }
 
 // Application access di qua Job (RBAC single-tenant).
-export async function listApplicationsForUser(user: AuthContext, query: ListApplicationsQuery) {
-  const { jobId, status, recommendation, search } = query;
+export async function listApplicationsForUser(user: AuthContext, query: Partial<ListApplicationsQuery>) {
+  const { jobId, status, recommendation, search, sort } = query;
   const page = query.page ?? 1;
   const pageSize = query.pageSize ?? 20;
 
@@ -120,9 +121,13 @@ export async function listApplicationsForUser(user: AuthContext, query: ListAppl
       where,
       include: {
         candidate: true,
+        job: { select: { id: true, title: true } },
         resumeFile: { select: { id: true, parseStatus: true, fileName: true } },
       },
-      orderBy: [{ currentScore: { sort: "desc", nulls: "last" } }, { createdAt: "desc" }],
+      orderBy:
+        sort === "NEWEST"
+          ? [{ createdAt: "desc" }]
+          : [{ currentScore: { sort: "desc", nulls: "last" } }, { createdAt: "desc" }],
       skip: (page - 1) * pageSize,
       take: pageSize,
     }),

@@ -46,3 +46,6 @@ next-env.d.ts
 /storage/
 # Prisma generated client (src/generated/ da cover src/generated/prisma)
 /src/generated/
+
+# CV thật dùng để test - khong commit (du lieu ca nhan)
+/test-cvs/

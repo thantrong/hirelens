@@ -19,7 +19,9 @@ export const CreateJobInputSchema = z.object({
 });
 export type CreateJobInput = z.infer<typeof CreateJobInputSchema>;
 
-export const UpdateJobInputSchema = CreateJobInputSchema.partial();
+export const UpdateJobInputSchema = CreateJobInputSchema.partial().extend({
+  status: JobStatusSchema.optional(),
+});
 export type UpdateJobInput = z.infer<typeof UpdateJobInputSchema>;
 
 // P2.1: Zod validate query filter - invalid tra 400, khong tra 500.
@@ -30,7 +32,7 @@ export const ListJobsQuerySchema = z.object({
 export type ListJobsQuery = z.infer<typeof ListJobsQuerySchema>;
 
 // RBAC (single-tenant MVP): RECRUITER chi thay Job minh tao; ADMIN thay tat ca.
-function jobScope(user: AuthContext): Prisma.JobWhereInput {
+export function jobScope(user: AuthContext): Prisma.JobWhereInput {
   return user.role === "ADMIN" ? {} : { createdById: user.id };
 }
 
@@ -101,6 +103,7 @@ export async function updateJobForUser(
         niceToHaveSkills: JSON.parse(JSON.stringify(data.niceToHaveSkills)),
       }),
       ...(data.minYearsExperience !== undefined && { minYearsExperience: data.minYearsExperience }),
+      ...(data.status !== undefined && { status: data.status }),
     },
   });
 }

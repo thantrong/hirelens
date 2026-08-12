@@ -1,0 +1,235 @@
+import { notFound } from "next/navigation";
+import { requireUser } from "@/lib/session";
+import { getApplicationForUser } from "@/services/application.service";
+import { canTransition, HR_STATUSES } from "@/domain/transitions";
+import { StatusActions } from "./status-actions";
+import { DecisionForm } from "./decision-form";
+import { NoteForm } from "./note-form";
+import { LinkButton } from "@/components/ui/link-button";
+import {
+  ApplicationStatusBadge,
+  RecommendationBadge,
+  ParseStatusBadge,
+} from "@/components/status-badge";
+import { Badge } from "@/components/ui/badge";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { EmptyState } from "@/components/ui/empty-state";
+import { ArrowLeft, Download, Mail, MapPin, Phone, Sparkles, StickyNote } from "lucide-react";
+
+export const dynamic = "force-dynamic";
+
+const DECISION_LABELS: Record<string, string> = {
+  SHORTLIST: "Shortlist",
+  INTERVIEW: "Phỏng vấn",
+  REJECT: "Từ chối",
+  HOLD: "Tạm hoãn",
+};
+
+const fmtDate = (d: Date) => new Date(d).toLocaleString("vi-VN");
+
+export default async function ApplicationDetailPage({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}) {
+  const user = await requireUser();
+  const { id } = await params;
+
+  const app = await getApplicationForUser(id, user);
+  if (!app) notFound();
+
+  const allowed = HR_STATUSES.filter((s) => canTransition(app.status, s, "hr"));
+  const kb = app.resumeFile
+    ? `${(app.resumeFile.fileSize / 1024).toFixed(0)} KB`
+    : "";
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <LinkButton href="/applications" variant="ghost" size="sm">
+          <ArrowLeft className="size-4" /> Quay lại danh sách
+        </LinkButton>
+      </div>
+
+      {/* Header */}
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold">{app.candidate.fullName}</h1>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Ứng tuyển{" "}
+            <a href={`/jobs/${app.job.id}`} className="font-medium text-primary hover:underline">
+              {app.job.title}
+            </a>{" "}
+            · nộp {fmtDate(app.createdAt)}
+          </p>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <ApplicationStatusBadge status={app.status} />
+            <RecommendationBadge recommendation={app.currentRecommendation} />
+            {app.currentScore !== null && (
+              <Badge variant="outline">Điểm AI: {app.currentScore}</Badge>
+            )}
+          </div>
+        </div>
+      </div>
+
+      <div className="grid gap-6 lg:grid-cols-3">
+        <div className="space-y-6 lg:col-span-2">
+          {/* Status actions */}
+          <Card>
+            <CardHeader>
+              <CardTitle>Cập nhật trạng thái</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <StatusActions appId={app.id} allowed={allowed} />
+            </CardContent>
+          </Card>
+
+          {/* Resume */}
+          <Card>
+            <CardHeader>
+              <CardTitle>CV ứng viên</CardTitle>
+            </CardHeader>
+            <CardContent>
+              {app.resumeFile ? (
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <span className="flex size-10 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                      <Download className="size-5" />
+                    </span>
+                    <div>
+                      <p className="text-sm font-medium">{app.resumeFile.fileName}</p>
+                      <p className="text-xs text-muted-foreground">
+                        {kb} · <ParseStatusBadge status={app.resumeFile.parseStatus} />
+                      </p>
+                    </div>
+                  </div>
+                  <a
+                    href={`/api/applications/${app.id}/resume`}
+                    className="inline-flex h-9 items-center gap-2 rounded-md border border-border bg-card px-3 text-sm font-medium hover:bg-muted"
+                  >
+                    <Download className="size-4" /> Tải xuống
+                  </a>
+                </div>
+              ) : (
+                <p className="text-sm text-muted-foreground">Chưa có file CV.</p>
+              )}
+            </CardContent>
+          </Card>
+
+          {/* Decisions */}
+          <Card>
+            <CardHeader>
+              <CardTitle>Quyết định tuyển dụng</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <DecisionForm appId={app.id} />
+              {app.decisions.length === 0 ? (
+                <p className="text-sm text-muted-foreground">
+                  Chưa có quyết định nào.
+                </p>
+              ) : (
+                <ul className="space-y-3">
+                  {app.decisions.map((d) => (
+                    <li
+                      key={d.id}
+                      className="rounded-md border border-border bg-muted/40 p-3"
+                    >
+                      <div className="flex items-center justify-between">
+                        <Badge variant="default">
+                          {DECISION_LABELS[d.decision] ?? d.decision}
+                        </Badge>
+                        <span className="text-xs text-muted-foreground">
+                          {fmtDate(d.createdAt)}
+                        </span>
+                      </div>
+                      {d.reason && (
+                        <p className="mt-2 text-sm text-muted-foreground">
+                          {d.reason}
+                        </p>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </CardContent>
+          </Card>
+        </div>
+
+        <div className="space-y-6">
+          {/* Candidate info */}
+          <Card>
+            <CardHeader>
+              <CardTitle>Thông tin ứng viên</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-3 text-sm">
+              {app.candidate.email && (
+                <a href={`mailto:${app.candidate.email}`} className="flex items-center gap-2 text-muted-foreground hover:text-foreground">
+                  <Mail className="size-4" /> {app.candidate.email}
+                </a>
+              )}
+              {app.candidate.phone && (
+                <a href={`tel:${app.candidate.phone}`} className="flex items-center gap-2 text-muted-foreground hover:text-foreground">
+                  <Phone className="size-4" /> {app.candidate.phone}
+                </a>
+              )}
+              {app.candidate.location && (
+                <p className="flex items-center gap-2 text-muted-foreground">
+                  <MapPin className="size-4" /> {app.candidate.location}
+                </p>
+              )}
+              {!app.candidate.email && !app.candidate.phone && !app.candidate.location && (
+                <p className="text-muted-foreground">Không có thêm thông tin.</p>
+              )}
+            </CardContent>
+          </Card>
+
+          {/* Notes */}
+          <Card>
+            <CardHeader>
+              <CardTitle>Ghi chú</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <NoteForm appId={app.id} />
+              {app.notes.length === 0 ? (
+                <p className="flex items-center gap-2 text-sm text-muted-foreground">
+                  <StickyNote className="size-4" /> Chưa có ghi chú.
+                </p>
+              ) : (
+                <ul className="space-y-3">
+                  {app.notes.map((n) => (
+                    <li key={n.id} className="rounded-md border border-border bg-muted/40 p-3">
+                      <p className="text-sm">{n.content}</p>
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        {n.author.name} · {fmtDate(n.createdAt)}
+                      </p>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </CardContent>
+          </Card>
+
+          {/* AI placeholder (Phase 4) */}
+          <Card>
+            <CardHeader>
+              <CardTitle>Đánh giá AI</CardTitle>
+            </CardHeader>
+            <CardContent>
+              {app.evaluations.length === 0 ? (
+                <p className="flex items-center gap-2 text-sm text-muted-foreground">
+                  <Sparkles className="size-4" /> AI screening sẽ có trong giai đoạn tiếp theo.
+                </p>
+              ) : (
+                <EmptyState
+                  icon={Sparkles}
+                  title="Đã có đánh giá AI"
+                  description="Chi tiết sẽ hiển thị trong giai đoạn AI screening."
+                />
+              )}
+            </CardContent>
+          </Card>
+        </div>
+      </div>
+    </div>
+  );
+}
