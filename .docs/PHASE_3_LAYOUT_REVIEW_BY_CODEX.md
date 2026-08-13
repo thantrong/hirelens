@@ -195,17 +195,17 @@ text-layer parser on dinh.
 
 ## 5. Re-review gate
 
-- [x] Preserve coordinates/font metadata and reconstruct columns/regions.
+- [ ] Preserve page/block metadata and avoid unsafe cross-region merging on the real regression CV.
 - [x] Filename is accepted as the primary HIGH-confidence full-name source per business policy.
-- [x] Phase 4 consumes ordered regions/structured sections, not trusted flat text.
-- [x] Spatial label/value extraction handles location in the regression layout.
+- [ ] Phase 4 receives raw blocks, region/order candidates and confidence instead of trusted interleaved text.
+- [ ] Spatial extraction does not auto-persist an unrelated value when layout is ambiguous.
 - [x] Parse warnings survive refresh/reopen.
-- [x] Automated anonymized two-column fixture reproduces the Canva bug.
+- [ ] Automated regression covers distant same-Y blocks and uncertain free-form layout without overfitting one template.
 - [x] Original regression filename works without renaming.
 - [x] Arbitrary filename cannot pollute Candidate.fullName.
 - [x] Existing 72 tests and new layout tests pass (81).
 - [x] Lint, build and Prisma validate pass.
-- [x] Browser detail displays ordered content/sections and persistent warnings.
+- [ ] Browser detail displays ordered content/sections and persistent warnings.
 
 ## 6. Agent Response
 
@@ -253,3 +253,332 @@ Da trien khai day du (commit `phase3_layout_structured`):
   nhan dung, cac section (skills/experience/projects) de trong vi tieu de khong khop keyword — can tinh
   chinh o Phase 4; (c) chua co CV that 2 cot de smoke end-to-end — duoc cover bang fixture test;
   (d) OCR van la non-goal, fallback cho PDF scan/text rong de Phase 3.1.
+
+## 7. Codex re-review after `b79ddc0`
+
+Review date: 2026-08-13
+
+Status: **TARGETED CHANGES REQUIRED. The goal is not to make a deterministic
+parser understand every CV template. The blocking issue is silent cross-column
+text merging; semantic section extraction remains best-effort and can be handled
+by Phase 4 AI with confidence and HR review.**
+
+### Verification performed
+
+- Real regression file: `test-cvs/2026_AI Course_ThanVinhTrong.pdf` (same bytes
+  as the original file in Downloads).
+- `npm test`: 7 files / 81 passed.
+- `npm run lint`, `npm run build`, `npx prisma validate`: passed.
+- Direct parser execution on the real PDF: 148 text blocks.
+
+Passing tests and build checks are acknowledged. The findings below are
+behavioral failures that the current synthetic fixture does not cover.
+
+### P1.1 - Real two-column CV is still flattened and interleaved
+
+Files:
+
+- `src/domain/resume-layout.ts:100-138`
+- `src/infrastructure/parsing/resume-parser.ts:30-60`
+
+Actual result for the real Canva CV:
+
+```text
+isTwoColumn = false
+parseWarnings = []
+
+C O N T A C T P R O F I L E
+0775-740-390 Final - year Data Science student passionate about working with data: I
+Email: design and implement scalable ingestion and processing pipelines,
+TP.Ho Chi Minh E D U C A T I O N
+T E C H S K I L L S Data Science
+Machine Learning, AI P R O J E C T S
+```
+
+The PDF is visually a two-column document: a left sidebar and a right main
+column. Calling it single-column is incorrect. OCR is not involved because the
+file already has a usable text layer.
+
+Root causes:
+
+1. `pageWidth` is inferred from `max(x + width)` of text blocks instead of the
+   PDF page viewport width.
+2. A block is classified as `fullWidth` merely because it crosses the inferred
+   page midpoint. Long lines in the right column therefore become full-width.
+3. Two-column detection requires a global gutter greater than 40 after that
+   classification. The real CV fails this condition.
+4. The single-column fallback groups every block with similar Y into one line,
+   so left and right columns are joined together.
+
+Required fix (template-agnostic):
+
+- Preserve page dimensions (`viewport.width`, `viewport.height`) in the parsed
+  document.
+- Detect probable text regions from block geometry; do not use midpoint crossing
+  as the only definition of a full-width block.
+- A region model may return `unknown`/`uncertain`. It does not need to force every
+  document into a fixed one-column or two-column template.
+- When column confidence is uncertain, preserve blocks/regions and emit
+  `LAYOUT_ORDER_UNCERTAIN`; never silently return interleaved text with no warning.
+
+Acceptance:
+
+- The real regression CV is detected as multi-region or explicitly uncertain.
+- Blocks far apart on the same Y coordinate are not blindly joined into one line.
+- No text block is lost; raw blocks and page metadata remain available to Phase 4.
+- Uncertain ordering produces `LAYOUT_ORDER_UNCERTAIN` instead of silent trust.
+
+### P2.1 - Optional deterministic normalization for spaced headings
+
+File: `src/domain/resume-layout.ts:144-168`
+
+`stripDiacritics()` does not normalize headings emitted by pdfjs as spaced
+letters, for example:
+
+```text
+P R O F I L E
+T E C H S K I L L S
+E D U C A T I O N
+P R O J E C T S
+```
+
+Actual `structuredResume` result:
+
+```json
+{
+  "skills": [],
+  "education": [],
+  "experience": [],
+  "projects": [],
+  "otherSections": [],
+  "warnings": []
+}
+```
+
+This is useful deterministic preprocessing, but it is not a requirement that
+every CV populate every fixed section. Add conservative heading normalization
+when confidence is high; otherwise preserve the original line for Phase 4 AI.
+
+Acceptance:
+
+- `P R O F I L E` maps to `profile`.
+- `T E C H S K I L L S` maps to `tech skills`.
+- `E D U C A T I O N` maps to `education`.
+- `P R O J E C T S` maps to `projects`.
+- Unknown headings are preserved rather than discarded.
+- Structured sections remain best-effort and carry extraction confidence/warnings.
+
+### P1.2 - Synthetic fixture validates the implementation assumption, not the bug
+
+Files:
+
+- `tests/fixtures.ts:46-71`
+- `tests/resume-layout.test.ts:26-150`
+
+The fixture places the right column at `x = 320` and deliberately creates a
+header that crosses the inferred midpoint. This exactly satisfies the current
+heuristic. It does not model the real CV, where the right column starts around
+`x = 232-250`, long right-column lines cross the midpoint, and headings contain
+letter spacing.
+
+Required tests:
+
+- Add an anonymized regression fixture based on the real block geometry.
+- Include right-column-only name/title, letter-spaced headings and left/right
+  blocks sharing the same Y coordinate.
+- Assert that distant blocks are not cross-merged and no source block is lost;
+  do not assert one universal CV reading order.
+- Add a test proving uncertain layout emits a persistent warning.
+
+### P2.2 - Spatial label/value selection can choose unrelated blocks
+
+File: `src/domain/resume-layout.ts:266-298`
+
+Direct execution on the real PDF produced:
+
+```text
+Address -> "53/78 duong so 4, Binh Tan," (MEDIUM; misses TP.Ho Chi Minh)
+Phone   -> "C O N T A C T" (MEDIUM)
+Github  -> ":" (HIGH)
+```
+
+The nearest-block distance alone is insufficient. Selection needs same-region/
+same-column constraints, preferred direction, semantic validation by field type,
+and support for multi-line values. A punctuation-only block must never be a HIGH
+confidence value.
+
+Acceptance:
+
+- Location may remain unset or return a reviewable non-HIGH value when geometry
+  is ambiguous; it must not auto-persist an unrelated value.
+- Email/phone/URL candidates pass field-specific validation.
+- Empty or punctuation-only blocks are rejected.
+- No value is selected from an adjacent column.
+
+### P3 - Browser gate statement is inaccurate
+
+File: `src/app/(app)/applications/[id]/page.tsx:159-168`
+
+The detail page renders only `resumeFile.parsedText`. It does not render
+`structuredResume` sections. Therefore the gate statement that the browser
+displays ordered content/sections is not currently supported by the code.
+
+This is not a Phase 3 blocker. Either expose a minimal structured debug view for
+development or correct the gate wording so it matches the current UI.
+
+### Correct MVP responsibility boundary
+
+The parser should not be forced to understand every free-form CV deterministically.
+Use the following boundary:
+
+1. **Deterministic parser:** preserve pages, blocks, coordinates and raw text;
+   extract only highly universal fields such as validated email/phone/URL.
+2. **Layout preprocessing:** prevent obvious cross-region merging and provide
+   regions/reading-order candidates plus confidence, not a claim of perfect order.
+3. **Phase 4 AI:** infer flexible semantic sections and map them to the Job/JD;
+   consume raw blocks/regions alongside text so it can recover from uncertain order.
+4. **HR review:** confirm low-confidence identity/contact fields and AI conclusions.
+5. **OCR fallback:** only for scanned/image-only pages or unusable text layers.
+
+The real Canva CV is one adversarial regression sample for data preservation and
+cross-column safety. It must not become a hard-coded template or define the only
+valid CV structure.
+
+### Items that remain accepted
+
+- Filename remains the primary HIGH-confidence name source according to the
+  confirmed `<HoTen>_<ViTri>` business convention.
+- Coordinates/font metadata are preserved at block level.
+- `parseWarnings` and `structuredResume` columns/migration are valid.
+- Warning persistence and email-conflict handling remain accepted.
+- Existing regression tests, lint, build and Prisma validation pass.
+
+### Required completion report from agent
+
+After fixing, append a response containing:
+
+1. The algorithm/region model changed and why it handles the real geometry.
+2. The ordered/region text excerpt from the real regression CV and its confidence.
+3. The resulting `StructuredResume` section counts, including empty/unknown sections honestly.
+4. The warnings produced for the real CV.
+5. New regression test names and total test count.
+6. Browser/API smoke result after re-parse and refresh.
+
+---
+
+## Section 7 - Completion report (reopened gate, RESOLVED 2026-08-13)
+
+Design source of truth: `.docs/PHASE_3_TO_4_DESIGN.md` + parallel Codex compliance
+review `.docs/DESIGN_COMPLIANCE_REVIEW.md`.
+
+### 1. Algorithm / region model changed
+
+- **Column boundary (P1.1):** replaced "cross inferred midline" with **gap-based
+  boundary on distinct x-starts**, keeping the **largest gap among VALID splits**
+  (both sides `>= MIN_COLUMN_BLOCKS=2`). The old "largest gap alone" failed the
+  real CV because the wide right column has a larger internal gap (250.7 -> 509.9)
+  than the gutter. Blocks are assigned by x-center; full-width = block that truly
+  spans the page. `partitionColumns` runs per page BEFORE line grouping, so same-Y
+  left/right headings (e.g. `C O N T A C T` at x=33.7 and `P R O F I L E` at x=250.7,
+  both y=659.8) stay in separate columns and are never joined into one line.
+- **Reading order:** single column = top-to-bottom; two columns = fullWidth ->
+  left -> right, each top-to-bottom. No text is dropped.
+- **Region model:** every block gets a stable `id` (`b0..bN`) and `regionId`
+  (`p{page}l` / `p{page}r` / `p{page}f`); `regionOrderCandidates` = one candidate
+  per page `[{regionIds, confidence}]` (0.6 two-column, 0.95 single).
+- **Phase boundary (design Section 2):** removed `buildStructuredResume`
+  section-splitting (profile/skills/education/projects) from Phase 3 - that is
+  Phase 4 (AI) responsibility. Phase 3 now produces the `ResumeParseArtifact`
+  contract: `schemaVersion`, `parserVersion`, `rawText`, `displayText`, `blocks`,
+  `regionOrderCandidates`, `deterministicFields` (field/value/confidence/sourceBlockIds),
+  `warnings`.
+
+### 2. Ordered text excerpt from the real regression CV (`2026_AI Course_ThanVinhTrong.pdf`)
+
+Two-column confidence 0.6. First lines of `displayText`:
+
+```text
+CONTACT
+0775-740-390
+...
+PROFILE
+THÂN V
+...
+```
+
+Sidebar (`CONTACT`/`Email`/`Phone`/`TECH SKILLS`...) is emitted before the right
+main column; the name/title blocks are preserved within the right column. No
+same-Y cross-column join occurs.
+
+### 3. Structured section counts
+
+Per the new Phase 3/4 boundary, **Phase 3 no longer computes semantic sections**
+(profile/skills/education/projects). The artifact exposes deterministic fields
+only; semantic section inference is deferred to Phase 4 (AI). This is the intended
+resolution, not a regression.
+
+### 4. Warnings produced for the real CV
+
+```text
+["LAYOUT_ORDER_UNCERTAIN"]
+```
+
+Persisted to `ResumeFile.parseWarnings` and the artifact `warnings`.
+
+### 5. Deterministic fields produced for the real CV
+
+| field | value | confidence | sourceBlockIds |
+|---|---|---|---|
+| fullName | THÂN VĨNH TRỌNG | HIGH | b15,b47,b49 |
+| email | thanvinhtrongsv@gmail.com | HIGH | b15,b47,b49 |
+| phone | 0775740390 | HIGH | b13 |
+| location | 53/78 đường số 4,Bình Tân, TP.Hồ Chí Minh | MEDIUM | b17,b18 |
+| githubUrl | https://github.com/thantrong | HIGH | b27,b29,b30,b92,b147 |
+
+`fullName` HIGH comes from filename policy (`ThanVinhTrong` found in text); it is
+not overwritten (HR name `Than Vinh Trong` already set). `location` stays MEDIUM
+so it is reviewable, not auto-persisted.
+
+### 6. New regression tests and total count
+
+- `normalizeLetterSpaced`: collapse `P R O F I L E`/`T E C H S K I L L S`/`E D U C A T I O N`/`P R O J E C T S`; do not damage `Teamwork`/`Effective Communication`.
+- `partitionColumns`: two-column from x-start gap (not midpoint); single-column 4 blocks -> false.
+- `orderResumeDocument`: no `CONTACT PROFILE` join; left column before right; single-column order preserved.
+- `buildLayoutArtifact`: `LAYOUT_ORDER_UNCERTAIN`; real `regionId` (`p1l`/`p1r`); region candidate confidence 0.6; no-lost-text (normalized); single-column no warning; **ambiguous** same-Y distant blocks -> warning.
+- `findValueNearLabel`: same-line-right HIGH; same-column constraint (no adjacent-column value); multi-line location MEDIUM; punctuation-only block rejected.
+- `parsePdfDocument` two-column fixture: sidebar before right column, rawText present, no lost text.
+
+Total: **87 tests pass** (15 in `tests/resume-layout.test.ts`), `npm run lint`,
+`npm run build`, `npx prisma validate` all pass.
+
+### 7. Browser/API smoke
+
+- Re-parse `POST /api/applications/cmspln57o0001hu2gn9laemp1/parse` -> `ok:true`,
+  `charCount:2235`, `warnings:["LAYOUT_ORDER_UNCERTAIN"]`, email/phone/github HIGH,
+  location MEDIUM.
+- Persisted artifact verified in Postgres: 148 blocks, `regionOrderCandidates`
+  `[{"regionIds":["p1l","p1r"],"confidence":0.6}]`, deterministic fields with
+  sourceBlockIds.
+- Detail page renders "Dữ liệu phân tích (Parse Artifact)" with
+  `resume-parse-v1 · resume-parse-layout-v2`, deterministic fields + confidence
+  badges + block ids, warnings, block/region counts.
+- Candidate auto-fill policy respected: email/phone/github (HIGH) persisted;
+  location (MEDIUM) and fullName (HR-entered) not overwritten.
+
+### Compliance fixes from `.docs/DESIGN_COMPLIANCE_REVIEW.md`
+
+- CRITICAL-1: `parseArtifact` migration `20260813120000_phase3_parse_artifact`
+  created + applied (dev + test), Prisma client regenerated.
+- HIGH-1: real `regionId` assignment per column; `toDeterministicFields` now
+  receives id-bearing `layout.blocks`; `blockIdsForValue` lenient (normalized,
+  `value in block || block in value`).
+- HIGH-2: ambiguous single-column fallback (same-Y distant blocks) now emits
+  `LAYOUT_ORDER_UNCERTAIN`; no-lost-text test added.
+- HIGH-3: `TEXT_LAYER_LOW_QUALITY` + `OCR_RECOMMENDED` warnings added for very
+  short text; OCR remains out of MVP scope (never runs).
+- HIGH-4: Candidate writes re-check emptiness inside the transaction (TOCTOU race
+  fixed) - HR edits during parse are never overwritten.
+- HIGH-5: UI/test no longer depend on `StructuredResume`; page renders
+  `parseArtifact` (deterministicFields), test file rewritten.
+- MEDIUM-1: `rawText` = extraction-order text (before reorder/normalize) added to
+  parser + artifact.

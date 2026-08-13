@@ -43,30 +43,34 @@ export function makeEmptyPdf(): Buffer {
   return buildPdf("q\nQ\n");
 }
 
-// PDF hai cot (P2.3): header full-width + sidebar trai + cot chinh phai.
+// PDF hai cot (P2.3): header + sidebar trai + cot chinh phai rong.
 // Stream order CO Y ghi sidebar truoc, roi header, roi cot phai (mô phỏng bug
-// Canva: thứ tự luồng != thứ tự thị giác). MediaBox 612x792 -> midline 306.
+// Canva: thứ tự luồng != thứ tự thị giác). MediaBox 612x792.
+// Geometry mo phong real CV (2026_AI Course_ThanVinhTrong.pdf):
+//   sidebar trai x~40-52, cot phai x~260-520 (cot phai RONG -> gap noi bo 280->520),
+//   heading letter-spaced "T E C H S K I L L S", name font lon nhat.
 export function makeTwoColumnPdf(): Buffer {
-  // [x, y, text] — thứ tự dòng = thứ tự trong content stream (scrambled).
-  const lines: Array<[number, number, string]> = [
+  // [x, y, fontSize, text] — thứ tự dòng = thứ tự trong content stream (scrambled).
+  const lines: Array<[number, number, number, string]> = [
     // 1. sidebar trai (viết TRƯỚC header trong stream)
-    [50, 600, "Email: a@b.com"],
-    [50, 580, "Phone: 0901234567"],
-    [50, 560, "Địa chỉ: Da Nang"],
-    [50, 520, "KỸ NĂNG"],
-    [50, 500, "TypeScript"],
-    [50, 480, "React"],
-    // 2. header full-width (text đủ rộng để vắt qua midline 306)
-    [150, 740, "NGUYEN VAN A - FRONTEND ENGINEER"],
-    // 3. cot chinh phai
-    [320, 620, "KINH NGHIỆM"],
-    [320, 600, "Công ty A - 2020 - 2023"],
-    [320, 580, "Xây dashboard phân tích"],
-    [320, 540, "HỌC VẤN"],
-    [320, 520, "ĐH Bách Khoa - 2019"],
+    [40, 600, 12, "Email: a@b.com"],
+    [50, 580, 12, "Phone: 0901234567"],
+    [40, 560, 12, "Địa chỉ: Da Nang"],
+    [44, 620, 12, "T E C H S K I L L S"],
+    [52, 500, 12, "TypeScript"],
+    [44, 480, 12, "React"],
+    // 2. header (name font lon nhat, o cot phai)
+    [260, 740, 20, "NGUYEN VAN A"],
+    [260, 720, 13, "FRONTEND ENGINEER"],
+    // 3. cot chinh phai (rong, co dong xa ben phai)
+    [270, 620, 12, "KINH NGHIỆM"],
+    [270, 600, 12, "Công ty A - 2020 - 2023"],
+    [280, 580, 12, "Xây dashboard phân tích"],
+    [270, 540, 12, "HỌC VẤN"],
+    [520, 520, 12, "2019"],
   ];
   const content = lines
-    .map(([x, y, t]) => `BT /F1 12 Tf ${x} ${y} Td (${escPdf(t)}) Tj ET`)
+    .map(([x, y, size, t]) => `BT /F1 ${size} Tf ${x} ${y} Td (${escPdf(t)}) Tj ET`)
     .join("\n");
   return buildPdf(content);
 }

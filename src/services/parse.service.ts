@@ -9,6 +9,7 @@ import { prisma } from "@/lib/prisma";
 import { fileStorage } from "@/infrastructure/storage/file-storage";
 import {
   parseResumeBuffer,
+  PARSER_VERSION,
   ResumeParseError,
 } from "@/infrastructure/parsing/resume-parser";
 import {
@@ -17,10 +18,11 @@ import {
   extractNameFromFileName,
   findNameInText,
   isUnknownName,
+  toDeterministicFields,
   type CandidateExtraction,
   type ExtractedField,
 } from "@/domain/resume-parsing";
-import { buildStructuredResume } from "@/domain/resume-layout";
+import { buildLayoutArtifact } from "@/domain/resume-layout";
 import { canTransition } from "@/domain/transitions";
 import type { AuthContext } from "@/services/job.service";
 
@@ -98,11 +100,12 @@ async function doParse(applicationId: string): Promise<ParseResult> {
   // thieu/placeholder, KHONG ghi de du lieu HR nhap / da confirmed.
   // Email la unique (dedup theo email) -> neu trich ra email da thuoc candidate
   // khac, bo qua + tra warning CANDIDATE_EMAIL_CONFLICT (khong claim, khong merge).
-  const extracted = extractCandidateInfo(text, parsedDoc.blocks);
-  // P1.3: xay StructuredResume (Phase 4 input) + layout warnings.
-  const structured = buildStructuredResume(parsedDoc.blocks, text);
+  const extracted = extractCandidateInfo(text, parsedDoc.blocks, parsedDoc.pageWidth);
+  // Phase 3 output contract (PHASE_3_TO_4_DESIGN.md): layout artifact + warnings.
+  // KHONG tu tach section (profile/skills/...) - do la trach nhiem cua Phase 4 (AI).
+  const layout = buildLayoutArtifact(parsedDoc.blocks, text, parsedDoc.pageWidth);
   const warnings: string[] = [];
-  for (const w of structured.warnings) {
+  for (const w of layout.warnings) {
     if (!warnings.includes(w)) warnings.push(w);
   }
   const candUpdate: {
@@ -161,6 +164,29 @@ async function doParse(applicationId: string): Promise<ParseResult> {
     candUpdate.portfolioUrl = extracted.portfolioUrl.value;
   }
 
+  // HIGH-3: text layer ngheo nhung khong rong -> van parse thanh cong nhung
+  // canh bao de xem xet OCR fallback (khong tu chay OCR o MVP).
+  if (text.length < 40) {
+    if (!warnings.includes("TEXT_LAYER_LOW_QUALITY")) warnings.push("TEXT_LAYER_LOW_QUALITY");
+    if (!warnings.includes("OCR_RECOMMENDED")) warnings.push("OCR_RECOMMENDED");
+  }
+
+  // Phase 3 artifact (PHASE_3_TO_4_DESIGN.md Section 3): rawText + displayText +
+  // blocks (id on dinh) + regionOrderCandidates + deterministicFields + warnings.
+  const deterministicFields = toDeterministicFields(extracted, layout.blocks, {
+    fullName: fullNameExtraction,
+  });
+  const artifact = {
+    schemaVersion: "resume-parse-v1",
+    parserVersion: PARSER_VERSION,
+    rawText: parsedDoc.rawText,
+    displayText: text,
+    blocks: layout.blocks,
+    regionOrderCandidates: layout.regionOrderCandidates,
+    deterministicFields,
+    warnings,
+  };
+
   // 4. Transaction: luu parsedText + (co the) cap nhat Candidate + transition status.
   // P2.1: unexpected transaction failure -> mark FAILED (best-effort), khong de PENDING.
   try {
@@ -170,16 +196,31 @@ async function doParse(applicationId: string): Promise<ParseResult> {
         data: {
           parsedText: text,
           parseWarnings: warnings,
-          structuredResume: JSON.parse(JSON.stringify(structured)),
+          parseArtifact: JSON.parse(JSON.stringify(artifact)),
           parseStatus: "SUCCESS",
           parseError: null,
         },
       });
+      // HIGH-4 (race): chi ghi field con TRONG tai thoi diem transaction chay,
+      // khong ghi de du lieu HR co the da nhap luc parse dang chay.
       if (Object.keys(candUpdate).length > 0) {
-        await tx.candidate.update({
+        const cur = await tx.candidate.findUnique({
           where: { id: app.candidate.id },
-          data: candUpdate,
         });
+        const data: typeof candUpdate = {};
+        if (candUpdate.fullName && cur && isUnknownName(cur.fullName)) data.fullName = candUpdate.fullName;
+        if (candUpdate.email && cur && !cur.email) data.email = candUpdate.email;
+        if (candUpdate.phone && cur && !cur.phone) data.phone = candUpdate.phone;
+        if (candUpdate.location && cur && !cur.location) data.location = candUpdate.location;
+        if (candUpdate.linkedinUrl && cur && !cur.linkedinUrl) data.linkedinUrl = candUpdate.linkedinUrl;
+        if (candUpdate.githubUrl && cur && !cur.githubUrl) data.githubUrl = candUpdate.githubUrl;
+        if (candUpdate.portfolioUrl && cur && !cur.portfolioUrl) data.portfolioUrl = candUpdate.portfolioUrl;
+        if (Object.keys(data).length > 0) {
+          await tx.candidate.update({
+            where: { id: app.candidate.id },
+            data,
+          });
+        }
       }
       // Chi transition UPLOADED -> PARSED. Re-parse tren PARSED giu nguyen status.
       if (app.status === "UPLOADED" && canTransition(app.status, "PARSED", "system")) {

@@ -80,7 +80,9 @@ Tasks:
 - [x] Add status badges.
 - [x] Add empty/loading/error states.
 
-## Phase 3 - Resume Parsing (IMPLEMENTED, RE-REVIEW REQUIRED)
+## Phase 3 - Resume Intake (TARGETED RE-REVIEW)
+
+Boundary source: `.docs/PHASE_3_TO_4_DESIGN.md`
 
 Tasks:
 
@@ -105,32 +107,38 @@ Review source: `.docs/PHASE_3_REVIEW_BY_CODEX.md`
 - [x] Remove broken fake ResumeFile seed references - seed only users + jobs (P2.2).
 - [x] Update README and pass the complete Phase 3 re-review gate (P2.3).
 
-## Phase 3 Layout Re-review Gate
+## Phase 3 Layout Re-review Gate (RESOLVED - aligned to PHASE_3_TO_4_DESIGN.md)
 
-Review source: `.docs/PHASE_3_LAYOUT_REVIEW_BY_CODEX.md` (DONE - commit `phase3_layout_structured`)
+Review source: `.docs/PHASE_3_LAYOUT_REVIEW_BY_CODEX.md` + `.docs/DESIGN_COMPLIANCE_REVIEW.md`
 
-- [x] Preserve PDF coordinates/font metadata and reconstruct columns/regions.
+- [x] Preserve PDF page/block metadata and prevent unsafe cross-region merging (partitionColumns gap-based, same-column spatial).
 - [x] Keep filename-first full-name extraction as the accepted business rule.
-- [x] Define structured/ordered resume input for Phase 4.
-- [x] Extract spatial label/value fields such as location.
+- [x] Define parse artifact `ResumeParseArtifact` (schemaVersion/parserVersion/rawText/displayText/blocks+id+regionId/regionOrderCandidates/deterministicFields+sourceBlockIds/warnings).
+- [x] Ensure ambiguous spatial fields stay unset/reviewable instead of auto-persisting unrelated text (same-column + field validation + multi-line location).
 - [x] Persist parse warnings so they survive refresh/reopen.
-- [x] Add an anonymized two-column Canva-style regression fixture.
-- [x] Pass the full automated and browser re-review gate.
+- [x] Add template-agnostic regression coverage for distant same-Y blocks and uncertain layouts (15 layout tests).
+- [x] Pass the targeted automated (87 tests, lint, build, prisma validate) and browser re-review gate (real CV re-parse + Parse Artifact view).
+- [x] Remove Phase 3 section-splitting (StructuredResume) - moved to Phase 4 (AI) per design; UI shows deterministicFields, not semantic sections.
 
 ## Phase 4 - AI Screening
 
+Design source: `.docs/PHASE_3_TO_4_DESIGN.md`
+
 Tasks:
 
-- [ ] Send JD + parsed CV text to AI.
-- [ ] Receive structured JSON result.
-- [ ] Validate AI result with schema validation.
-- [ ] Store result in AiEvaluation.
-- [ ] Update Application.currentScore.
-- [ ] Update Application.currentRecommendation.
-- [ ] Display AI summary and score in UI.
-- [ ] Display matched/missing skills.
-- [ ] Display reasoning.
-- [ ] Display interview questions.
+- [ ] Define versioned Zod schemas for resume understanding, evidence and JD screening.
+- [ ] Create `AiProvider` interface plus deterministic fake provider for tests.
+- [ ] Send Job snapshot + Phase 3 parse artifact to AI; treat CV/JD as untrusted data.
+- [ ] Verify evidence block IDs/excerpts and reject unsupported AI facts.
+- [ ] Propose Candidate patches only for missing fields; auto-apply only validated HIGH-confidence patches.
+- [ ] Extract flexible resume facts without requiring every CV to have fixed sections.
+- [ ] Score each rubric criterion; calculate total score in EvaluationService, not in the model.
+- [ ] Validate and store append-only AiEvaluation with input/model/prompt/schema versions.
+- [ ] Implement idempotency by inputHash and safe manual retry.
+- [ ] Transactionally update current evaluation, Application score/recommendation and PARSED -> SCREENED.
+- [ ] Display summary, score breakdown, matched/missing requirements, evidence, warnings and interview questions.
+- [ ] Display AI field suggestions that require HR confirmation.
+- [ ] Test malformed output, fake evidence, provider failure, duplicate run, RBAC and rollback.
 
 ## Phase 5 - Polish And CV-ready
 
@@ -144,36 +152,11 @@ Tasks:
 - [ ] Write case study.
 - [ ] Add tests for critical flows.
 
-## First Task For Copilot
+## Current Task For Copilot
 
-Start with database design only.
-
-1. Create or propose a Prisma schema for:
-   - User
-   - Job
-   - Candidate
-   - Application
-   - ResumeFile
-   - AiEvaluation
-   - HrDecision
-   - RecruiterNote
-
-2. Include enums:
-   - UserRole
-   - JobLevel
-   - JobStatus
-   - ApplicationStatus
-   - ParseStatus
-   - FitRecommendation
-   - HrDecisionType
-
-3. Make Application the central entity.
-
-4. Use JSON fields for structured AI output.
-
-5. Do not build UI yet.
-
-6. After schema, explain:
-   - why each table exists
-   - relationship between tables
-   - what can be added in phase 2
+1. Complete the open Phase 3 boundary items above without hard-coding one CV
+   template.
+2. Re-run the real-CV regression, automated tests, lint, build and Prisma
+   validation; append the result to the review document.
+3. Start Phase 4 with schemas + fake provider + evidence validator + scoring
+   service, following `.docs/PHASE_3_TO_4_DESIGN.md`.

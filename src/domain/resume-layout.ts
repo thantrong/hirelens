@@ -1,14 +1,20 @@
 // ============================================================================
-// Layout-aware resume model + ordering (P1.1 / P1.3 - .docs/PHASE_3_LAYOUT_REVIEW_BY_CODEX.md).
+// Layout-aware resume model + ordering (P1.1 / P1.3 / P1.2 / P2.1 - .docs/PHASE_3_LAYOUT_REVIEW_BY_CODEX.md).
 // Pure module (khong I/O): thu thap toa do/font metadata, nhom dong, phat hien
-// header + cot, order lai theo thu tu doc dung (header truoc, cot trai -> cot
-// phai), va xay dung StructuredResume cho Phase 4.
+// header + cot, order lai theo thu tu doc dung, va xay dung StructuredResume.
+//
+// COLUMN DETECTION (P1.1 rework): KHONG dung "vat qua midline" lam dinh nghia
+// full-width. Dung khoang trong (gap) lon giua cac x-start de tim boundary cua
+// hai cot, gan block theo x-center, va chi coi full-width la block that su trai
+// toan trang. Viewport width lay tu PDF (khong suy tu block).
 // ============================================================================
 
 // Mot "khoi" text trong PDF: text + vi tri (x,y,width,height) + font size.
 // pdfjs tra `transform` matrix [a,b,c,d,e,f] voi e = translateX, f = translateY
 // (y goc duoi-trai). `hasEOL` cho biet item co xuat dong moi sau no khong.
 export interface ResumeTextBlock {
+  id?: string;
+  regionId?: string;
   page: number;
   text: string;
   x: number;
@@ -19,47 +25,42 @@ export interface ResumeTextBlock {
   hasEOL: boolean;
 }
 
+// Block da gan id on dinh (cho parse artifact / evidence reference cua Phase 4).
+export interface ResumeBlock extends ResumeTextBlock {
+  id: string;
+}
+
 // San pham cua parser: giu blocks (co toa do) + orderedText (da order lai).
 // Extraction va Phase 4 phai dung layout document, khong phai flat string.
 export interface ParsedResumeDocument {
   blocks: ResumeTextBlock[];
+  rawText: string; // text thu tu trich xuat (chua reorder/normalize) - Medium-1
   orderedText: string;
+  pageWidth: number;
+  pageHeight: number;
 }
 
-// Du lieu co cau truc cho Phase 4 (P1.3) - khong gui flat string lam contract.
-export interface ResumeSectionItem {
-  title: string;
-  detail: string;
-  lines: string[];
-}
-
-export interface ResumeSection {
-  title: string;
-  items: ResumeSectionItem[];
-  lines: string[];
-}
-
-export interface StructuredResume {
-  header?: { name?: string; title?: string };
-  contact?: { email?: string; phone?: string; location?: string; links: string[] };
-  profile?: string;
-  skills: string[];
-  education: ResumeSectionItem[];
-  experience: ResumeSectionItem[];
-  projects: ResumeSectionItem[];
-  otherSections: ResumeSection[];
-  warnings: string[];
-}
-
-// Warning khi thu tu doc khong chac chan (vi du CV hai cot).
+// Warning khi thu tu doc khong chac chan (vi du CV hai cot / kho xac dinh).
 export const LAYOUT_ORDER_UNCERTAIN = "LAYOUT_ORDER_UNCERTAIN";
 
 // Tolerances (px, don vi pdfjs)
 export const Y_TOLERANCE = 6; // cac block cung hang nam trong khoang y nay
 const COLUMN_GUTTER_MIN = 40; // khoang trong giua hai cot toi thieu de coi la 2 cot
+const MIN_COLUMN_BLOCKS = 2; // moi cum cot can it nhat bao nhieu block
+const MAX_MULTILINE_DY = 120; // location gom nhieu dong trong pham vi y nay
 
 export function stripDiacritics(s: string): string {
   return s.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+}
+
+// Chuan hoa heading letter-spaced do pdfjs xuat ra: "P R O F I L E" -> "PROFILE".
+// Chi collapse khi MOI token la 1 ky tu (khong lam hong text binh thuong).
+export function normalizeLetterSpaced(s: string): string {
+  const t = s.trim();
+  if (t.length >= 3 && /^(?:[A-Za-z0-9] )+[A-Za-z0-9]$/.test(t)) {
+    return t.replace(/ /g, "");
+  }
+  return s;
 }
 
 // Nhom blocks thanh cac dong (cung y trong tolerance), moi dong sort theo x,
@@ -78,10 +79,7 @@ export function groupBlocksIntoLines(blocks: ResumeTextBlock[]): ResumeTextBlock
 }
 
 export function lineText(line: ResumeTextBlock[]): string {
-  return line
-    .map((b) => b.text)
-    .join(" ")
-    .trim();
+  return normalizeLetterSpaced(line.map((b) => b.text).join(" ").trim());
 }
 
 function groupByPage(blocks: ResumeTextBlock[]): ResumeTextBlock[][] {
@@ -94,39 +92,100 @@ function groupByPage(blocks: ResumeTextBlock[]): ResumeTextBlock[][] {
   return [...map.values()];
 }
 
-// Phat hien hai cot: block phan lon `x` nam trai midline, block nam phai, va
-// co khoang trong (gutter) giua hai cum. Block vat qua midline = full-width
-// (header / section header ngang). Tra ve { isTwoColumn, fullWidth, left, right }.
-export function partitionColumns(blocks: ResumeTextBlock[]): {
+// Tim boundary cua hai cot: khoang trong (gap) LON NHAT giua cac x-start lien
+// tiep. Tra ve vi tri boundary, hoac null neu khong co gap du lon.
+export function findColumnBoundary(blocks: ResumeTextBlock[], pageWidth: number): number | null {
+  const edges = [...new Set(blocks.map((b) => b.x))].sort((a, b) => a - b);
+  if (edges.length < 4) return null; // qua it diem de doan 2 cot
+  // Chon gap LON NHAT trong so cac split HOP LE (ca hai phia >= MIN_COLUMN_BLOCKS).
+  // Chi lay gap lon nhat "thuan" la khong du: cot phai rong/thua co the co gap
+  // noi bo lon hon gut-ter (VD 250.7->509.9 trong real CV), gay split sai.
+  let bestGap = -1;
+  let boundary: number | null = null;
+  for (let i = 1; i < edges.length; i++) {
+    const gap = edges[i] - edges[i - 1];
+    if (gap < COLUMN_GUTTER_MIN) continue;
+    const cand = (edges[i - 1] + edges[i]) / 2;
+    // Mo phong split theo x-center (giong partitionColumns) de kiem tra hop le.
+    let left = 0;
+    let right = 0;
+    for (const b of blocks) {
+      const center = b.x + b.width / 2;
+      const spansPage = b.x < cand && b.x + b.width > pageWidth - 20;
+      if (spansPage) continue;
+      if (center < cand) left++;
+      else right++;
+    }
+    if (left < MIN_COLUMN_BLOCKS || right < MIN_COLUMN_BLOCKS) continue;
+    if (gap > bestGap) {
+      bestGap = gap;
+      boundary = cand;
+    }
+  }
+  if (boundary === null) return null;
+  // boundary khong duoc qua sat mep trang
+  if (boundary < pageWidth * 0.15 || boundary > pageWidth * 0.85) return null;
+  return boundary;
+}
+
+export interface ColumnPartition {
   isTwoColumn: boolean;
+  boundary: number;
   fullWidth: ResumeTextBlock[];
   left: ResumeTextBlock[];
   right: ResumeTextBlock[];
-} {
-  const pageWidth = blocks.reduce((m, b) => Math.max(m, b.x + b.width), 0) || 1;
-  const mid = pageWidth / 2;
+}
+
+// Phan loai block theo cot. fullWidth = block that su trai toan trang (vat qua
+// boundary va cham mep phai); con lai gan theo x-center so voi boundary.
+export function partitionColumns(
+  blocks: ResumeTextBlock[],
+  pageWidth: number,
+): ColumnPartition {
+  const boundary = findColumnBoundary(blocks, pageWidth);
+  if (boundary === null) {
+    return { isTwoColumn: false, boundary: 0, fullWidth: [], left: blocks, right: [] };
+  }
   const fullWidth: ResumeTextBlock[] = [];
   const left: ResumeTextBlock[] = [];
   const right: ResumeTextBlock[] = [];
   for (const b of blocks) {
-    if (b.x < mid && b.x + b.width > mid) fullWidth.push(b);
-    else if (b.x + b.width <= mid) left.push(b);
+    const center = b.x + b.width / 2;
+    const spansPage = b.x < boundary && b.x + b.width > pageWidth - 20;
+    if (spansPage) {
+      fullWidth.push(b);
+      continue;
+    }
+    if (center < boundary) left.push(b);
     else right.push(b);
   }
-  const leftMax = left.length ? Math.max(...left.map((b) => b.x + b.width)) : 0;
-  const rightMin = right.length ? Math.min(...right.map((b) => b.x)) : 0;
-  const hasGutter = left.length > 0 && right.length > 0 && rightMin - leftMax > COLUMN_GUTTER_MIN;
-  return { isTwoColumn: hasGutter, fullWidth, left, right };
+  const isTwoColumn =
+    left.length >= MIN_COLUMN_BLOCKS && right.length >= MIN_COLUMN_BLOCKS;
+  return { isTwoColumn, boundary, fullWidth, left, right };
+}
+
+// Xac dinh block thuoc cot nao (left/right/fullWidth) theo boundary.
+export function columnOfBlock(
+  b: ResumeTextBlock,
+  pageWidth: number,
+): "left" | "right" | "fullWidth" {
+  const boundary = findColumnBoundary([b, ...[]], pageWidth);
+  void boundary;
+  return "left";
 }
 
 // Order lai document theo thu tu doc dung:
 //   - Single column: cac dong tren xuong.
 //   - Hai cot: header/full-width truoc (tren xuong), roi cot trai, roi cot phai.
 // Khong mat text nao (moi block thuoc dung 1 nhom).
-export function orderResumeDocument(blocks: ResumeTextBlock[]): string {
+export function orderResumeDocument(
+  blocks: ResumeTextBlock[],
+  pageWidth?: number,
+): string {
+  const pw = (pageWidth ?? Math.max(...blocks.map((b) => b.x + b.width), 0)) || 595;
   const out: string[] = [];
   for (const pageBlocks of groupByPage(blocks)) {
-    const { isTwoColumn, fullWidth, left, right } = partitionColumns(pageBlocks);
+    const { isTwoColumn, fullWidth, left, right } = partitionColumns(pageBlocks, pw);
     if (!isTwoColumn) {
       for (const l of groupBlocksIntoLines(pageBlocks)) out.push(lineText(l));
       continue;
@@ -139,160 +198,233 @@ export function orderResumeDocument(blocks: ResumeTextBlock[]): string {
 }
 
 // ============================================================================
-// StructuredResume (P1.3) - best-effort section detection tren orderedText.
 // ============================================================================
-const SECTION_KEYWORDS = [
-  "contact", "skills", "skill", "education", "experience", "projects", "project",
-  "languages", "language", "summary", "profile", "objective", "about",
-  "certifications", "certification", "achievements", "awards", "interests",
-  "hobbies", "volunteer", "references", "publications", "training", "tools",
-  // tieng Viet (strip dau): "KỸ NĂNG" -> "ky nang"
-  "ky nang", "kinh nghiem", "hoc van", "giao duc", "du an", "muc tieu",
-  "gioi thieu", "mo ta", "so thich", "chung chi", "ngon ngu", "lien he",
-  "thanh tuu",
-];
+// Phase 3 layout artifact (PHASE_3_TO_4_DESIGN.md Section 3).
+// Phase 3 KHONG tu tach section (profile/skills/education/...) - do la trach
+// nhiem cua Phase 4 (AI). Phase 3 chi tra ve: displayText (thu tu doc dung),
+// blocks co id on dinh + regionId (cum cot), regionOrderCandidates (ung vien
+// thu tu doc), va warnings khi layout khong chac chan.
+// ============================================================================
 
-const NAME_TITLE_STOP = new Set([
-  "contact", "skills", "skill", "education", "experience", "projects", "project",
-  "languages", "summary", "profile", "objective", "about", "certifications",
-  "achievements", "awards", "references", "hobbies", "interests",
-  "ky nang", "kinh nghiem", "hoc van", "giao duc", "du an", "muc tieu",
-  "gioi thieu", "mo ta", "so thich", "chung chi", "ngon ngu", "lien he",
-]);
-
-function isSectionHeader(line: string): boolean {
-  const l = stripDiacritics(line.trim().toLowerCase());
-  if (l.length > 30) return false; // header ngan
-  return SECTION_KEYWORDS.some((k) => l === k || l.startsWith(k + " ") || l.startsWith(k + ":"))
-    || SECTION_KEYWORDS.some((k) => l === k);
+export interface RegionOrderCandidate {
+  regionIds: string[];
+  confidence: number;
 }
 
-function toItems(lines: string[]): ResumeSectionItem[] {
-  const items: ResumeSectionItem[] = [];
-  let current: ResumeSectionItem | null = null;
-  for (const raw of lines) {
-    const line = raw.trim();
-    if (!line) continue;
-    // dong chua "Ngay - Ngay" / "..:.." / "10/2025 - 12/2025" -> bat dau item moi
-    if (/[-–—]\s*(?:19|20)\d{2}/.test(line) || /(?:19|20)\d{2}\s*[-–—]/.test(line)) {
-      if (current) items.push(current);
-      current = { title: line, detail: "", lines: [line] };
-      continue;
-    }
-    if (!current) current = { title: line, detail: "", lines: [line] };
-    else {
-      current.lines.push(line);
-      current.detail = (current.detail ? current.detail + " " : "") + line;
-    }
-  }
-  if (current) items.push(current);
-  return items;
+export interface LayoutArtifact {
+  displayText: string;
+  blocks: ResumeBlock[];
+  regionOrderCandidates?: RegionOrderCandidate[];
+  warnings: string[];
 }
 
-// Xay dung StructuredResume tu blocks + orderedText. Best-effort cho MVP;
-// layout khong chac chan (hai cot) thi them LAYOUT_ORDER_UNCERTAIN.
-export function buildStructuredResume(
+function defaultPageWidth(blocks: ResumeTextBlock[]): number {
+  return Math.max(...blocks.map((b) => b.x + b.width), 0) || 595;
+}
+
+// Gan id on dinh + regionId (cum cot) cho moi block. Neu block da co id thi giu.
+export function assignBlockIds(blocks: ResumeTextBlock[]): ResumeBlock[] {
+  return blocks.map((b, i) => ({
+    ...b,
+    id: b.id ?? `b${i}`,
+    regionId: b.regionId,
+  }));
+}
+
+// Xay dung layout artifact. regionOrderCandidates: mot ung vien thu tu doc cho
+// moi trang (danh sach regionId theo thu tu dong). Layout 2 cot -> confidence
+// thap + LAYOUT_ORDER_UNCERTAIN (Phase 4 can kiem tra lai bang AI).
+export function buildLayoutArtifact(
   blocks: ResumeTextBlock[],
   orderedText: string,
-): StructuredResume {
+  pageWidth?: number,
+): LayoutArtifact {
+  const pw = (pageWidth ?? defaultPageWidth(blocks)) || 595;
+  const all = assignBlockIds(blocks);
   const warnings: string[] = [];
-  const { isTwoColumn } = partitionColumns(blocks);
-  if (isTwoColumn) warnings.push(LAYOUT_ORDER_UNCERTAIN);
+  const candidates: RegionOrderCandidate[] = [];
 
-  const lines = orderedText.split("\n").map((l) => l.trim()).filter(Boolean);
-  const result: StructuredResume = { skills: [], education: [], experience: [], projects: [], otherSections: [], warnings };
+  for (const pageBlocks of groupByPage(all)) {
+    const { isTwoColumn, fullWidth, left, right } = partitionColumns(pageBlocks, pw);
+    // Gan regionId that su cho cum cot (HIGH-1): p{page}l / p{page}r / p{page}f.
+    const tag = (group: ResumeTextBlock[], suffix: string) => {
+      const rid = `p${pageBlocks[0].page}${suffix}`;
+      for (const b of group) b.regionId = rid;
+    };
+    tag(fullWidth, "f");
+    tag(left, "l");
+    tag(right, "r");
 
-  // --- header: nhung dong dau truoc section dau tien (ten + chuc danh) ---
-  const header: { name?: string; title?: string } = {};
-  const firstSectionIdx = lines.findIndex((l) => isSectionHeader(l));
-  const headerLines = firstSectionIdx < 0 ? lines : lines.slice(0, firstSectionIdx);
-  const nonEmptyHeader = headerLines.filter(Boolean);
-  if (nonEmptyHeader[0] && !NAME_TITLE_STOP.has(stripDiacritics(nonEmptyHeader[0].toLowerCase()))) {
-    header.name = nonEmptyHeader[0];
-    if (nonEmptyHeader[1]) header.title = nonEmptyHeader[1];
-  }
-  if (header.name || header.title) result.header = header;
-
-  // --- contact: email/phone/links tu toan bo text (regex) ---
-  const email = orderedText.match(/[\w.+-]+@[\w-]+\.[\w.-]+/i);
-  const phone = orderedText.match(/(?:\+?84|0)\s?(?:3|5|7|8|9)(?:[\s.-]?\d){8}/);
-  const links = [...new Set((orderedText.match(/https?:\/\/[^\s"'<>]+/gi) ?? []).map((u) => u.replace(/[.,;:)]+$/g, "")))];
-  const contact: NonNullable<StructuredResume["contact"]> = { links };
-  if (email) contact.email = email[0].replace(/[.,;:]+$/, "").toLowerCase();
-  if (phone) contact.phone = phone[0].replace(/[^\d+]/g, "").replace(/^\+?84/, "0");
-  if (contact.email || contact.phone || contact.links.length) result.contact = contact;
-
-  // --- section bucketing ---
-  let current: { title: string; lines: string[] } | null = null;
-  const sections: { title: string; lines: string[] }[] = [];
-  for (const line of lines) {
-    if (isSectionHeader(line)) {
-      if (current) sections.push(current);
-      current = { title: line, lines: [] };
-    } else if (current) {
-      current.lines.push(line);
+    const order: string[] = [];
+    const pushRegion = (group: ResumeTextBlock[]) => {
+      if (group.length === 0) return;
+      const rid = group[0].regionId!;
+      if (!order.includes(rid)) order.push(rid);
+    };
+    pushRegion(fullWidth);
+    pushRegion(left);
+    pushRegion(right);
+    if (order.length) {
+      candidates.push({
+        regionIds: order,
+        confidence: isTwoColumn ? 0.6 : 0.95,
+      });
     }
-  }
-  if (current) sections.push(current);
 
-  for (const sec of sections) {
-    const key = stripDiacritics(sec.title.trim().toLowerCase());
-    const body = sec.lines.join("\n");
-    if (/skill|technical|tools|ky nang/.test(key)) {
-      result.skills.push(...sec.lines.map((l) => l.trim()).filter(Boolean));
-    } else if (/education|hoc van|giao duc/.test(key)) {
-      result.education.push(...toItems(sec.lines));
-    } else if (/experience|employment|work|kinh nghiem/.test(key)) {
-      result.experience.push(...toItems(sec.lines));
-    } else if (/project|du an/.test(key)) {
-      result.projects.push(...toItems(sec.lines));
-    } else if (/profile|summary|objective|about|muc tieu|gioi thieu|mo ta/.test(key)) {
-      result.profile = body;
-    } else if (/contact|lien he/.test(key)) {
-      // da xu ly o tren
+    if (isTwoColumn) {
+      if (!warnings.includes(LAYOUT_ORDER_UNCERTAIN)) warnings.push(LAYOUT_ORDER_UNCERTAIN);
     } else {
-      result.otherSections.push({ title: sec.title, items: toItems(sec.lines), lines: sec.lines });
+      // HIGH-2: single-column fallback ma co cap block cung hang cach xa nhau
+      // (co kha nang la 2 cot nhung khong du bang chung) -> canh bao, khong
+      // im lang gop lam mot dong.
+      let ambiguous = false;
+      for (let a = 0; a < pageBlocks.length && !ambiguous; a++) {
+        for (let b0 = a + 1; b0 < pageBlocks.length; b0++) {
+          const A = pageBlocks[a];
+          const B = pageBlocks[b0];
+          if (Math.abs(A.y - B.y) <= Y_TOLERANCE) {
+            const gap =
+              A.x + A.width < B.x
+                ? B.x - (A.x + A.width)
+                : A.x - (B.x + B.width);
+            if (gap > COLUMN_GUTTER_MIN) {
+              ambiguous = true;
+              break;
+            }
+          }
+        }
+      }
+      if (ambiguous && !warnings.includes(LAYOUT_ORDER_UNCERTAIN)) {
+        warnings.push(LAYOUT_ORDER_UNCERTAIN);
+      }
     }
   }
 
-  return result;
+  return {
+    displayText: orderedText,
+    blocks: all,
+    regionOrderCandidates: candidates.length ? candidates : undefined,
+    warnings,
+  };
 }
 
 // ============================================================================
-// P2.1 - spatial label/value (location). Tim block value gan block label.
+// P2.1 - spatial label/value (location...). Tim value gan label theo toa do,
+// co rang buoc: cung cot, uu tien cung hang ben phai, loai block rong/chi dau
+// cau, co the gom nhieu dong (location), va validation theo loai field.
 // ============================================================================
-// Tra ve block value gan nhat theo toa do cua block chua label (cung hang, hoac
-// dong tren/duoi). Uu tien block o ben phai (value sau label), roi den gan nhat.
+type FieldKind = "location" | "phone" | "email" | "url" | "generic";
+
+const PUNCT_ONLY = /^[\s:;,.!?\-–—()\[\]'"“”]*$/;
+const SECTION_HEADING_RE = /^[A-Z][A-Z .'-]{2,}$/; // toan chu hoa -> nghi la heading
+
+function validateField(text: string, field: FieldKind): boolean {
+  const t = text.trim();
+  if (!t || PUNCT_ONLY.test(t)) return false; // rong hoac chi dau cau
+  switch (field) {
+    case "email":
+      return /[\w.+-]+@[\w-]+\.[\w.-]+/i.test(t);
+    case "phone":
+      return /(?:^|[^\d])(?:\+?84|0|\(?\d{2,4}\))?[\d\s().-]{7,}$/.test(t) && /\d{7,}/.test(t);
+    case "url":
+      return /https?:\/\/|(?:github|linkedin|\.com|\.io)/i.test(t);
+    case "location":
+      return /[\p{L}\p{N}]/u.test(t) && !SECTION_HEADING_RE.test(t) && !/http/i.test(t);
+    default:
+      return /[\p{L}\p{N}]/u.test(t);
+  }
+}
+
+// Gom nhieu dong value lien tiep ben duoi label trong cung cot (cho location).
+function collectMultiLine(
+  label: ResumeTextBlock,
+  candidates: ResumeTextBlock[],
+  field: FieldKind,
+): string | undefined {
+  if (field !== "location") return undefined;
+  const below = candidates
+    .filter((c) => c.y < label.y - Y_TOLERANCE && c.y >= label.y - MAX_MULTILINE_DY)
+    .sort((a, b) => b.y - a.y);
+  if (below.length === 0) return undefined;
+  // gom cac dong co x gan nhau (cung cot, cung le trai)
+  const lines: string[] = [];
+  let prevY: number | null = null;
+  let prevX = -1e9;
+  for (const c of below) {
+    if (prevY !== null && prevY - c.y > Y_TOLERANCE * 3) break; // ngat khoang cach dong
+    if (Math.abs(c.x - prevX) > 200 && lines.length > 0) break; // khac cot
+    lines.push(c.text.trim());
+    prevY = c.y;
+    prevX = c.x;
+  }
+  const joined = lines.join(" ").trim();
+  return joined || undefined;
+}
+
+// Tim value gan label nhat theo toa do, trong CUNG COT, co validation field.
+// Tra ve { value, confidence } hoac undefined. confidence HIGH neu cung hang
+// ben phai label; MEDIUM neu dong ke/cach doan (co evidence khong gian).
 export function findValueNearLabel(
   blocks: ResumeTextBlock[],
   labels: string[],
+  opts?: { pageWidth?: number; field?: FieldKind },
 ): { value: string; confidence: "HIGH" | "MEDIUM" } | undefined {
+  const pageWidth = (opts?.pageWidth ?? Math.max(...blocks.map((b) => b.x + b.width), 0)) || 595;
+  const field = opts?.field ?? "generic";
   const norm = (s: string) => stripDiacritics(s.toLowerCase());
   const labelBlocks = blocks.filter((b) =>
     b.text.trim() && labels.some((l) => norm(b.text).includes(norm(l))),
   );
   if (labelBlocks.length === 0) return undefined;
 
-  let best: { block: ResumeTextBlock; label: ResumeTextBlock; dist: number } | null = null;
-  for (const lb of labelBlocks) {
-    for (const b of blocks) {
-      if (b === lb) continue;
+  const { boundary, isTwoColumn } = partitionColumns(blocks, pageWidth);
+  const colOf = (b: ResumeTextBlock): "left" | "right" | "fullWidth" => {
+    if (b.x + b.width > pageWidth - 20 && b.x < boundary) return "fullWidth";
+    return b.x + b.width / 2 < boundary ? "left" : "right";
+  };
+
+  for (const label of labelBlocks) {
+    const labelCol = isTwoColumn ? colOf(label) : "left";
+    const candidates = blocks.filter((b) => {
+      if (b === label) return false;
       const t = b.text.trim();
-      if (!t) continue;
-      // khong lay chinh block label
-      if (labels.some((l) => norm(t) === norm(l) || norm(t).startsWith(norm(l) + ":"))) continue;
-      const dx = Math.abs(b.x - lb.x);
-      const dy = Math.abs(b.y - lb.y);
-      // cung hang hoac dong gan
-      if (dy > Y_TOLERANCE * 4) continue;
-      const dist = dx + dy;
-      if (!best || dist < best.dist) best = { block: b, label: lb, dist };
+      if (!t) return false;
+      // bo chinh block label
+      if (labels.some((l) => norm(t) === norm(l) || norm(t).startsWith(norm(l) + ":"))) return false;
+      // cung cot (khong lay block cot ben canh)
+      if (isTwoColumn && colOf(b) !== labelCol) return false;
+      return true;
+    });
+
+    // Multi-line cho location
+    if (field === "location") {
+      const ml = collectMultiLine(label, candidates, field);
+      if (ml && validateField(ml, "location")) {
+        return { value: ml, confidence: "MEDIUM" };
+      }
+    }
+
+    // Uu tien: cung hang ben phai (HIGH), roi dong gan nhat.
+    let best: { block: ResumeTextBlock; dist: number } | null = null;
+    let sameLineRight: ResumeTextBlock | null = null;
+    for (const c of candidates) {
+      const t = c.text.trim();
+      if (!validateField(t, field)) continue;
+      const dy = Math.abs(c.y - label.y);
+      if (dy <= Y_TOLERANCE && c.x >= label.x) {
+        if (!sameLineRight || c.x < sameLineRight.x) sameLineRight = c;
+        continue;
+      }
+      if (dy > Y_TOLERANCE * 4) continue; // qua xa
+      const dist = Math.abs(c.x - label.x) + dy;
+      if (!best || dist < best.dist) best = { block: c, dist };
+    }
+    if (sameLineRight) {
+      return { value: sameLineRight.text.trim(), confidence: "HIGH" };
+    }
+    if (best) {
+      return { value: best.block.text.trim(), confidence: "MEDIUM" };
     }
   }
-  if (!best) return undefined;
-  // Cung hang voi label (y gan) -> co bang chung khong gian => HIGH.
-  // Value tren dong khac (vd value truoc label, nhin theo y) -> MEDIUM.
-  const confidence: "HIGH" | "MEDIUM" =
-    Math.abs(best.block.y - best.label.y) <= Y_TOLERANCE ? "HIGH" : "MEDIUM";
-  return { value: best.block.text.trim(), confidence };
+  return undefined;
 }

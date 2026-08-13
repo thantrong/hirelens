@@ -13,6 +13,9 @@ import {
   type ResumeTextBlock,
 } from "@/domain/resume-layout";
 
+// Version cua parse artifact (PHASE_3_TO_4_DESIGN.md Section 3).
+export const PARSER_VERSION = "resume-parse-layout-v2";
+
 export const MIME_PDF = "application/pdf";
 export const MIME_DOCX =
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
@@ -30,9 +33,16 @@ export class ResumeParseError extends Error {
 export async function parsePdfDocument(buffer: Buffer): Promise<ParsedResumeDocument> {
   const doc = await getDocument({ data: new Uint8Array(buffer) }).promise;
   const blocks: ResumeTextBlock[] = [];
+  const rawChunks: string[] = []; // rawText: thu tu trich xuat (chua reorder)
+  let pageWidth = 595; // fallback A4
+  let pageHeight = 842;
   for (let i = 1; i <= doc.numPages; i++) {
     const page = await doc.getPage(i);
+    const viewport = page.getViewport({ scale: 1 });
+    pageWidth = viewport.width;
+    pageHeight = viewport.height;
     const content = await page.getTextContent();
+    let pageRaw = "";
     for (const raw of content.items) {
       if (!("str" in raw)) continue;
       const it = raw as {
@@ -55,9 +65,18 @@ export async function parsePdfDocument(buffer: Buffer): Promise<ParsedResumeDocu
         fontSize: Math.abs(d) || height,
         hasEOL: !!it.hasEOL,
       });
+      pageRaw += it.str;
+      if (it.hasEOL) pageRaw += "\n";
     }
+    rawChunks.push(pageRaw);
   }
-  return { blocks, orderedText: orderResumeDocument(blocks) };
+  return {
+    blocks,
+    rawText: rawChunks.join("\n"),
+    orderedText: orderResumeDocument(blocks, pageWidth),
+    pageWidth,
+    pageHeight,
+  };
 }
 
 // Compatibility string API - van giu cho code/review muon doc text phang.
@@ -84,7 +103,7 @@ export async function parseResumeBuffer(
   if (fileType === MIME_PDF) return parsePdfDocument(buffer);
   if (fileType === MIME_DOCX) {
     const text = await parseDocxText(buffer);
-    return { blocks: [], orderedText: text };
+    return { blocks: [], rawText: text, orderedText: text, pageWidth: 0, pageHeight: 0 };
   }
   throw new ResumeParseError("Định dạng file không được hỗ trợ phân tích.");
 }

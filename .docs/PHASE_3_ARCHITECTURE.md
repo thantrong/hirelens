@@ -122,6 +122,8 @@ Moi logic quyet dinh la pure function, test duoc ngay khong can DB:
 
 ## 7. Next Steps
 
-Phase 3 da dong gate (commit `6af126c`). Phase 4 (AI screening) phu thuoc truc
-tiep vao `parsedText` — data contract cua parser da on dinh, san sang noi vao
-`enqueueAiEvaluation` (placeholder da co san trong `job-queue.ts`).
+Phase 3/4 boundary da duoc dieu chinh tai `.docs/PHASE_3_TO_4_DESIGN.md`.
+`parsedText` chi la ban hien thi/debug, khong phai input duy nhat duoc AI tin
+tuyet doi. Phase 3 can ban giao raw blocks/page metadata, region/order candidates,
+deterministic fields va warnings. Phase 4 moi chiu trach nhiem hieu semantic CV
+tu do, de xuat field con thieu co evidence va danh gia theo JD.

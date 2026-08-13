@@ -202,7 +202,7 @@ function extractFullName(text: string): ExtractedField<string> | undefined {
 // ============================================================
 // Extraction tong hop (P1.3 - contract confidence).
 // ============================================================
-export function extractCandidateInfo(text: string, blocks?: ResumeTextBlock[]): CandidateExtraction {
+export function extractCandidateInfo(text: string, blocks?: ResumeTextBlock[], pageWidth?: number): CandidateExtraction {
   const out: CandidateExtraction = { warnings: [] };
 
   const fullName = extractFullName(text);
@@ -253,7 +253,7 @@ export function extractCandidateInfo(text: string, blocks?: ResumeTextBlock[]): 
   // bang chung khong gian thi khong tra location.
   let locationSet = false;
   if (blocks && blocks.length > 0) {
-    const spatial = findValueNearLabel(blocks, ["address", "location", "địa chỉ", "dia chi"]);
+    const spatial = findValueNearLabel(blocks, ["address", "location", "địa chỉ", "dia chi"], { pageWidth, field: "location" });
     if (spatial && spatial.value.length >= 3) {
       out.location = { value: spatial.value, confidence: spatial.confidence };
       locationSet = true;
@@ -409,4 +409,78 @@ export function findNameInText(
   }
 
   return undefined;
+}
+
+// ============================================================
+// Deterministic fields contract (PHASE_3_TO_4_DESIGN.md Section 3).
+// Phase 3 chi tra ve cac field co the kiem chung duoc, kem confidence +
+// sourceBlockIds de Phase 4 (AI) truy vet evidence. Khong co section-splitting.
+// ============================================================
+
+export type DeterministicFieldName =
+  | "fullName"
+  | "email"
+  | "phone"
+  | "location"
+  | "linkedinUrl"
+  | "githubUrl"
+  | "portfolioUrl";
+
+export interface DeterministicField {
+  field: DeterministicFieldName;
+  value: string;
+  confidence: FieldConfidence;
+  sourceBlockIds: string[];
+}
+
+// Best-effort: tim cac block chua value (evidence cho Phase 4). Tra ve id block
+// (da gan o layout artifact) cua nhung block co text nam trong value.
+export function blockIdsForValue(
+  value: string,
+  blocks: ResumeTextBlock[],
+  limit = 6,
+): string[] {
+  const norm = (s: string) =>
+    stripDiacritics(s).toLowerCase().replace(/[\s.·:;,()\[\]'"“”\-–—]+/g, "");
+  const v = norm(value.trim());
+  if (!v || v.length < 3) return [];
+  const out: string[] = [];
+  for (const b of blocks) {
+    const t = norm(b.text.trim());
+    if (!t || t.length < 3) continue;
+    // block text la thanh phan cua value, hoac value la thanh phan cua block
+    // text (email/phone/url thuong nam trong block "Email: x@y.com").
+    if ((v.includes(t) || t.includes(v)) && !out.includes(b.id ?? "")) {
+      out.push(b.id ?? "");
+    }
+    if (out.length >= limit) break;
+  }
+  return out;
+}
+
+// Chuyen CandidateExtraction -> DeterministicField[] (kem sourceBlockIds).
+// `fullName` co the duoc override boi filename policy (service).
+export function toDeterministicFields(
+  extracted: CandidateExtraction,
+  blocks: ResumeTextBlock[],
+  opts?: { fullName?: ExtractedField<string> },
+): DeterministicField[] {
+  const out: DeterministicField[] = [];
+  const push = (field: DeterministicFieldName, ef?: ExtractedField<string>) => {
+    if (!ef || !ef.value) return;
+    out.push({
+      field,
+      value: String(ef.value),
+      confidence: ef.confidence,
+      sourceBlockIds: blockIdsForValue(String(ef.value), blocks),
+    });
+  };
+  push("fullName", opts?.fullName ?? extracted.fullName);
+  push("email", extracted.email);
+  push("phone", extracted.phone);
+  push("location", extracted.location);
+  push("linkedinUrl", extracted.linkedinUrl);
+  push("githubUrl", extracted.githubUrl);
+  push("portfolioUrl", extracted.portfolioUrl);
+  return out;
 }

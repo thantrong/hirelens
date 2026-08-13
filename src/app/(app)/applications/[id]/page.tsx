@@ -167,6 +167,16 @@ export default async function ApplicationDetailPage({
                     </pre>
                   </details>
                 )}
+
+              {app.resumeFile?.parseStatus === "SUCCESS" &&
+                app.resumeFile.parseArtifact && (
+                  <details className="mt-3 rounded-md border border-border bg-muted/40 p-3">
+                    <summary className="cursor-pointer text-sm font-medium">
+                      Dữ liệu phân tích (Parse Artifact)
+                    </summary>
+                    <ParseArtifactView data={app.resumeFile.parseArtifact as ParseArtifactData} />
+                  </details>
+                )}
             </CardContent>
           </Card>
 
@@ -300,6 +310,89 @@ export default async function ApplicationDetailPage({
           </Card>
         </div>
       </div>
+    </div>
+  );
+}
+
+
+// P2.2: debug view hien thi Parse Artifact (PHASE_3_TO_4_DESIGN.md Section 3):
+// deterministic fields + warnings + blocks/regions. KHONG hien section-splitting
+// (do la trach nhiem Phase 4 - AI).
+type DeterministicFieldData = {
+  field: string;
+  value: string;
+  confidence: string;
+  sourceBlockIds: string[];
+};
+type RegionOrderData = { regionIds: string[]; confidence: number };
+type ParseArtifactData = {
+  schemaVersion?: string;
+  parserVersion?: string;
+  deterministicFields?: DeterministicFieldData[];
+  warnings?: string[];
+  blocks?: Array<{ id: string; regionId?: string; text: string }>;
+  regionOrderCandidates?: RegionOrderData[];
+};
+
+function ParseArtifactView({ data }: { data: ParseArtifactData }) {
+  const fields = data.deterministicFields ?? [];
+  const warnings = data.warnings ?? [];
+  return (
+    <div className="mt-2 space-y-2 text-xs">
+      {(data.schemaVersion || data.parserVersion) && (
+        <p className="text-muted-foreground">
+          {data.schemaVersion} · {data.parserVersion}
+        </p>
+      )}
+      {fields.length > 0 && (
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            Trường nhận diện (deterministic)
+          </p>
+          <ul className="mt-1 space-y-1">
+            {fields.map((f, i) => (
+              <li key={i} className="rounded border border-border bg-card px-2 py-1">
+                <span className="font-medium">{f.field}</span>
+                <span
+                  className={`ml-2 rounded px-1 py-0.5 text-[10px] font-semibold ${
+                    f.confidence === "HIGH"
+                      ? "bg-emerald-100 text-emerald-700"
+                      : f.confidence === "MEDIUM"
+                        ? "bg-amber-100 text-amber-700"
+                        : "bg-gray-100 text-gray-600"
+                  }`}
+                >
+                  {f.confidence}
+                </span>
+                <span className="block text-muted-foreground">{f.value}</span>
+                {f.sourceBlockIds.length > 0 && (
+                  <span className="block text-[10px] text-muted-foreground/70">
+                    blocks: {f.sourceBlockIds.join(", ")}
+                  </span>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {warnings.length > 0 && (
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Warnings</p>
+          <ul className="mt-1 space-y-0.5">
+            {warnings.map((w, i) => (
+              <li key={i} className="text-amber-700">{w}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {data.blocks && data.blocks.length > 0 && (
+        <p className="text-muted-foreground">
+          {data.blocks.length} text blocks{" "}
+          {data.regionOrderCandidates && data.regionOrderCandidates.length > 0
+            ? `· ${data.regionOrderCandidates.length} region candidate(s)`
+            : ""}
+        </p>
+      )}
     </div>
   );
 }

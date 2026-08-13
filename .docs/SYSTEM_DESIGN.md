@@ -297,10 +297,17 @@ INTERVIEW   -> REJECTED | SHORTLISTED (neu can)
 
 ## 6. AI Pipeline (Chuan bi cho Phase 4)
 
+Chi tiet boundary va contract hien tai: `.docs/PHASE_3_TO_4_DESIGN.md`.
+
 - Interface `AiProvider`:
-  - `evaluateResume(job, resumeText) -> AiEvaluationResult`
+  - `understandResume(parseArtifact, currentCandidate) -> ResumeUnderstandingResult`
+  - `evaluateResume(jobSnapshot, resumeUnderstanding) -> AiScreeningResult`
   - MVP: OpenAI API / OpenAI-compatible.
-- Zod validate toan bo AI output truoc khi persist `SUCCESS`.
+- Zod validate toan bo AI output; service verify evidence va tu tinh total score
+  truoc khi persist `SUCCESS`.
+- AI chi de xuat Candidate patch cho field con thieu. Service chi auto-apply khi
+  value hop le, evidence ton tai, confidence HIGH va field van trong; khong ghi
+  de du lieu HR.
 - Luu: `model`, `promptVersion`, `schemaVersion`, `rawResultJson`, `inputHash`.
 - Idempotency:
   - Chong double-click o UI.
