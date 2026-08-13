@@ -107,3 +107,21 @@ export async function parseResumeBuffer(
   }
   throw new ResumeParseError("Định dạng file không được hỗ trợ phân tích.");
 }
+
+// Thong tin nhan de do cao iframe xem truoc: so trang + kich thuoc trang dau.
+// Chi getDocument + getPage(1) (nhe) - khong render toan bo.
+export async function getPdfInfo(buffer: Buffer): Promise<{
+  pageCount: number;
+  pageWidth: number;
+  pageHeight: number;
+}> {
+  const task = getDocument({ data: new Uint8Array(buffer) });
+  const doc = await task.promise;
+  try {
+    const page = await doc.getPage(1);
+    const vp = page.getViewport({ scale: 1 });
+    return { pageCount: doc.numPages, pageWidth: vp.width, pageHeight: vp.height };
+  } finally {
+    await task.destroy();
+  }
+}

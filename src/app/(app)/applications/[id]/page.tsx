@@ -13,6 +13,7 @@ import {
   ParseStatusBadge,
 } from "@/components/status-badge";
 import { Badge } from "@/components/ui/badge";
+import { ResumePdfFrame } from "@/components/resume-pdf-frame";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { AlertTriangle, ArrowLeft, Download, Mail, MapPin, Phone, Sparkles, StickyNote } from "lucide-react";
@@ -158,10 +159,9 @@ export default async function ApplicationDetailPage({
                     Xem trước CV
                   </summary>
                   {app.resumeFile.fileName.toLowerCase().endsWith(".pdf") ? (
-                    <iframe
+                    <ResumePdfFrame
+                      infoUrl={`/api/applications/${app.id}/resume?info=1`}
                       src={`/api/applications/${app.id}/resume?inline=1`}
-                      title={`Xem trước ${app.resumeFile.fileName}`}
-                      className="mt-2 h-[70vh] w-full rounded-md border border-border bg-white"
                     />
                   ) : (
                     <p className="mt-2 text-xs text-muted-foreground">
