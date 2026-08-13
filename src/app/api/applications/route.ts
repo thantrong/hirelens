@@ -74,14 +74,19 @@ export async function POST(req: NextRequest) {
         email: String(form.get("email") ?? "").trim() || null,
         phone: String(form.get("phone") ?? "").trim() || null,
         location: String(form.get("location") ?? "").trim() || null,
+        linkedinUrl: String(form.get("linkedinUrl") ?? "").trim() || null,
+        githubUrl: String(form.get("githubUrl") ?? "").trim() || null,
+        portfolioUrl: String(form.get("portfolioUrl") ?? "").trim() || null,
       },
       resume: { name: fileMeta.name, type: fileMeta.type, size: fileMeta.size, buffer },
     });
 
-    // Enqueue parse (MVP inline, Phase 3 se parse thuc). ResumeFile da ton tai.
-    await enqueueResumeParse(application.id);
+    // Enqueue parse (MVP inline). Tra warnings (vd CANDIDATE_EMAIL_CONFLICT)
+    // de UI hien banner cho HR xac nhan - P1.3.
+    const parseResult = await enqueueResumeParse(application.id);
+    const warnings = parseResult?.ok ? parseResult.warnings : [];
 
-    return NextResponse.json({ application }, { status: 201 });
+    return NextResponse.json({ application, warnings }, { status: 201 });
   } catch (e) {
     return handleServiceError(e);
   }

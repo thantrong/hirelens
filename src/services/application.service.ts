@@ -60,6 +60,9 @@ export async function createApplicationWithResume(input: CreateApplicationWithRe
             email: input.candidate.email ?? null,
             phone: input.candidate.phone ?? null,
             location: input.candidate.location ?? null,
+            linkedinUrl: input.candidate.linkedinUrl ?? null,
+            githubUrl: input.candidate.githubUrl ?? null,
+            portfolioUrl: input.candidate.portfolioUrl ?? null,
           },
         });
       }

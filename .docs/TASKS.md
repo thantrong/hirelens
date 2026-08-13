@@ -2,11 +2,10 @@
 
 ## Current Phase
 
-Phase 4: AI Screening.
+Phase 3 re-review (DONE): Resume Parsing + automatic Candidate information extraction.
 
-Phase 3 (Resume Parsing) done: parse PDF/DOCX, store parsed text, extract contact info, parse status + retry, show parsed text in detail.
-
-Build the system so it works without AI first, then add AI screening later.
+`.docs/PHASE_3_REVIEW_BY_CODEX.md` da duoc resolve (all P1/P2 findings fixed).
+Next: Phase 4 - AI Screening.
 
 ## Phase 1 Review Gate
 
@@ -82,7 +81,7 @@ Tasks:
 - [x] Add status badges.
 - [x] Add empty/loading/error states.
 
-## Phase 3 - Resume Parsing (DONE)
+## Phase 3 - Resume Parsing (IMPLEMENTED, RE-REVIEW REQUIRED)
 
 Tasks:
 
@@ -94,6 +93,18 @@ Tasks:
 - [x] Show parsed text in application detail (+ error hygiene: only business messages on UI, detail logged server-side).
 - [x] Drop `.doc` (OLE) from whitelist (backend, client accept, UI copy) - reject at upload, not parse.
 - [x] Gate: 41 tests, lint, build, prisma validate, browser smoke (PDF/DOCX/.doc/fake-PDF/empty-image PDF).
+
+## Phase 3 Re-review Gate
+
+Review source: `.docs/PHASE_3_REVIEW_BY_CODEX.md`
+
+- [x] Stop job titles/skills from being persisted as candidate full names (P1.1).
+- [x] Add real parser fixture and service/RBAC/retry workflow tests (P1.2).
+- [x] Allow Job + CV-only upload and auto-fill high-confidence Candidate fields (P1.3).
+- [x] Add Candidate review/edit flow and explicit email-conflict handling (P1.3).
+- [x] Mark unexpected parse/persistence failures as FAILED (P2.1).
+- [x] Remove broken fake ResumeFile seed references - seed only users + jobs (P2.2).
+- [x] Update README and pass the complete Phase 3 re-review gate (P2.3).
 
 ## Phase 4 - AI Screening
 

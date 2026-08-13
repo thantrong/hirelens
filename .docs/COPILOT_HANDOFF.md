@@ -6,7 +6,8 @@ You are the coding agent in VS Code for this project.
 
 Read these files first:
 
-- `.docs/PHASE_2_REVIEW_BY_CODEX.md` (current blocking review; read first)
+- `.docs/PHASE_3_REVIEW_BY_CODEX.md` (current blocking review; read first)
+- `.docs/PHASE_2_REVIEW_BY_CODEX.md` (resolved Phase 2 review)
 - `.docs/IMPLEMENTATION_REVIEW_BY_CODEX.md` (resolved Phase 1 review)
 - `.docs/PROJECT_BRIEF.md`
 - `.docs/SYSTEM_DESIGN.md`
@@ -15,13 +16,14 @@ Read these files first:
 
 ## Current Instruction
 
-Phase 2 implementation has been functionally reviewed. Resolve every P1 finding
-in `.docs/PHASE_2_REVIEW_BY_CODEX.md` before continuing Phase 3 Resume Parsing.
+Phase 3 implementation has been reviewed. Resolve every P1 finding in
+`.docs/PHASE_3_REVIEW_BY_CODEX.md` before continuing Phase 4 AI Screening.
 
-After the fixes, fill in the `Agent Response` section of the Phase 2 review with
-the files changed, test/browser verification results and remaining risks. Do not
-mark a finding resolved based only on a successful build; verify every acceptance
-criterion, especially HrDecision audit consistency.
+The review also adds the business workflow "upload CV -> automatically extract
+and fill Candidate information -> HR reviews/edits". Implement its confidence,
+field precedence and email-conflict rules; do not treat a regex match as trusted
+candidate data. After the fixes, fill in the `Agent Response` section with files
+changed, automated tests, browser verification and remaining risks.
 
 ## Project
 

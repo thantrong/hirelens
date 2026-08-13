@@ -1,6 +1,10 @@
 // Phase 3 Resume Parsing - application layer.
 // Orchestrate: doc file tu storage -> parse -> luu parsedText + cap nhat status.
 // Chi chay o system status (UPLOADED/PARSED). Loi -> mark FAILED, khong doi status.
+//
+// P1.3: Chi HIGH-confidence extraction duoc auto-persist; khong ghi de field HR
+// da nhap / da confirmed. Email unique conflict -> warning, khong merge ngam.
+// P2.1: Unexpected persistence failure -> best-effort mark FAILED (khong de PENDING).
 import { prisma } from "@/lib/prisma";
 import { fileStorage } from "@/infrastructure/storage/file-storage";
 import {
@@ -10,7 +14,11 @@ import {
 import {
   cleanParsedText,
   extractCandidateInfo,
+  extractNameFromFileName,
+  findNameInText,
   isUnknownName,
+  type CandidateExtraction,
+  type ExtractedField,
 } from "@/domain/resume-parsing";
 import { canTransition } from "@/domain/transitions";
 import type { AuthContext } from "@/services/job.service";
@@ -18,7 +26,7 @@ import type { AuthContext } from "@/services/job.service";
 const PARSE_ALLOWED_STATUSES = new Set(["UPLOADED", "PARSED"]);
 
 export type ParseResult =
-  | { ok: true; fullName?: string; email?: string; phone?: string; charCount: number }
+  | { ok: true; charCount: number; warnings: string[]; extracted: CandidateExtraction }
   | { ok: false; error: string; message: string };
 
 async function markFailed(
@@ -85,52 +93,105 @@ async function doParse(applicationId: string): Promise<ParseResult> {
     return { ok: false, error: "PARSE_EMPTY", message };
   }
 
-  // 3. Best-effort: chi dien field con thieu/placeholder, KHONG ghi de du lieu HR nhap.
-  // Email la unique (dedup theo email) -> neu gia tri trich xuat da thuoc candidate khac,
-  // bo qua (khong claim cho candidate nay, khong fail parse).
-  const info = extractCandidateInfo(text);
-  const candUpdate: { fullName?: string; email?: string; phone?: string } = {};
-  if (isUnknownName(app.candidate.fullName) && info.fullName) {
-    candUpdate.fullName = info.fullName;
+  // 3. Extraction co confidence. Chi HIGH duoc persist; chi dien field con
+  // thieu/placeholder, KHONG ghi de du lieu HR nhap / da confirmed.
+  // Email la unique (dedup theo email) -> neu trich ra email da thuoc candidate
+  // khac, bo qua + tra warning CANDIDATE_EMAIL_CONFLICT (khong claim, khong merge).
+  const extracted = extractCandidateInfo(text);
+  const warnings: string[] = [];
+  const candUpdate: {
+    fullName?: string;
+    email?: string;
+    phone?: string;
+    location?: string;
+    linkedinUrl?: string;
+    githubUrl?: string;
+    portfolioUrl?: string;
+  } = {};
+
+  // fullName: Uu tien TEN FILE (quy uoc: <ViTri>_<Ten_Khong_Dau>.<ext>).
+  // Tu ten khong dau tim dang co dau trong CV (findNameInText). Neu file khong
+  // dat ten theo quy uoc -> fallback ve heuristic noi dung (extracted.fullName).
+  let fullNameExtraction: ExtractedField<string> | undefined;
+  const fileNameExtraction = extractNameFromFileName(resumeFile.fileName);
+  if (fileNameExtraction) {
+    const accented = findNameInText(text, fileNameExtraction.value);
+    fullNameExtraction = accented
+      ? { value: accented.value, confidence: "HIGH" }
+      : fileNameExtraction;
+  } else {
+    fullNameExtraction = extracted.fullName;
   }
-  if (!app.candidate.email && info.email) {
+  if (
+    isUnknownName(app.candidate.fullName) &&
+    fullNameExtraction?.confidence === "HIGH"
+  ) {
+    candUpdate.fullName = fullNameExtraction.value;
+  }
+  if (!app.candidate.email && extracted.email?.confidence === "HIGH") {
     const owner = await prisma.candidate.findUnique({
-      where: { email: info.email },
+      where: { email: extracted.email.value },
       select: { id: true },
     });
     if (!owner || owner.id === app.candidate.id) {
-      candUpdate.email = info.email;
+      candUpdate.email = extracted.email.value;
+    } else {
+      warnings.push("CANDIDATE_EMAIL_CONFLICT");
     }
   }
-  if (!app.candidate.phone && info.phone) candUpdate.phone = info.phone;
+  if (!app.candidate.phone && extracted.phone?.confidence === "HIGH") {
+    candUpdate.phone = extracted.phone.value;
+  }
+  if (!app.candidate.location && extracted.location?.confidence === "HIGH") {
+    candUpdate.location = extracted.location.value;
+  }
+  if (!app.candidate.linkedinUrl && extracted.linkedinUrl?.confidence === "HIGH") {
+    candUpdate.linkedinUrl = extracted.linkedinUrl.value;
+  }
+  if (!app.candidate.githubUrl && extracted.githubUrl?.confidence === "HIGH") {
+    candUpdate.githubUrl = extracted.githubUrl.value;
+  }
+  if (!app.candidate.portfolioUrl && extracted.portfolioUrl?.confidence === "HIGH") {
+    candUpdate.portfolioUrl = extracted.portfolioUrl.value;
+  }
 
-  // 4. Transaction: luu parsedText + (co the) cap nhat Candidate + transition status
-  await prisma.$transaction(async (tx) => {
-    await tx.resumeFile.update({
-      where: { id: resumeFile.id },
-      data: { parsedText: text, parseStatus: "SUCCESS", parseError: null },
+  // 4. Transaction: luu parsedText + (co the) cap nhat Candidate + transition status.
+  // P2.1: unexpected transaction failure -> mark FAILED (best-effort), khong de PENDING.
+  try {
+    await prisma.$transaction(async (tx) => {
+      await tx.resumeFile.update({
+        where: { id: resumeFile.id },
+        data: { parsedText: text, parseStatus: "SUCCESS", parseError: null },
+      });
+      if (Object.keys(candUpdate).length > 0) {
+        await tx.candidate.update({
+          where: { id: app.candidate.id },
+          data: candUpdate,
+        });
+      }
+      // Chi transition UPLOADED -> PARSED. Re-parse tren PARSED giu nguyen status.
+      if (app.status === "UPLOADED" && canTransition(app.status, "PARSED", "system")) {
+        await tx.application.update({
+          where: { id: applicationId },
+          data: { status: "PARSED" },
+        });
+      }
     });
-    if (Object.keys(candUpdate).length > 0) {
-      await tx.candidate.update({
-        where: { id: app.candidate.id },
-        data: candUpdate,
-      });
-    }
-    // Chi transition UPLOADED -> PARSED. Re-parse tren PARSED giu nguyen status.
-    if (app.status === "UPLOADED" && canTransition(app.status, "PARSED", "system")) {
-      await tx.application.update({
-        where: { id: applicationId },
-        data: { status: "PARSED" },
-      });
-    }
-  });
+  } catch (e) {
+    console.error(
+      `[parse] resumeFile=${resumeFile.id} UNEXPECTED tx error:`,
+      e instanceof Error ? e.message : e,
+    );
+    const message = "Không thể lưu kết quả phân tích. Vui lòng thử lại.";
+    await markFailed(resumeFile.id, message).catch(() => {});
+    return { ok: false, error: "PARSE_STORE_FAILED", message };
+  }
 
   return {
     ok: true,
-    fullName: info.fullName,
-    email: info.email,
-    phone: info.phone,
     charCount: text.length,
+    warnings,
+    extracted,
   };
 }
 

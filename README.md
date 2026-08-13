@@ -50,8 +50,11 @@ npm run dev
 - `GET|POST /api/jobs` · `GET|PATCH /api/jobs/:id` · `PATCH /api/jobs/:id/status`
 - `GET /api/applications` — danh sách (filter `jobId/status/recommendation/search`, phân trang)
 - `POST /api/applications` — upload CV (multipart, bắt buộc có file hợp lệ)
-- `GET /api/applications/:id` · `PATCH /api/applications/:id/status` (HR transition)
-- `POST /api/applications/:id/decisions` · `POST /api/applications/:id/notes`
+- `GET /api/applications/:id` — chi tiết (candidate, resumeFile, decisions, notes)
+- `POST /api/applications/:id/parse` — phân tích lại CV (retry, chỉ ở system status)
+- `PATCH /api/applications/:id/candidate` — HR sửa/xác nhận thông tin ứng viên
+- `POST /api/applications/:id/decisions` — quyết định HR (SHORTLIST/INTERVIEW/REJECT/HOLD)
+- `POST /api/applications/:id/notes` — ghi chú
 - `GET /api/applications/:id/resume` — download CV (private, authorization)
 
 ## Test
@@ -65,9 +68,9 @@ npm run build
 ## Lộ trình
 
 1. ✅ **Phase 0–1**: Foundation + Business MVP (backend, auth, RBAC, state machine)
-2. ⏳ **Phase 2**: GUI & Dashboard
-3. **Phase 3**: Resume parsing (PDF/DOCX)
-4. **Phase 4**: AI screening (provider)
+2. ✅ **Phase 2**: GUI & Dashboard
+3. ✅ **Phase 3**: Resume parsing (PDF/DOCX) — đã qua re-review (confidence-based extraction, upload chỉ cần CV, candidate edit)
+4. ⏳ **Phase 4**: AI screening (provider)
 5. **Phase 5**: Polish + Deploy (Vercel + Neon/Railway)
 
 ## Thư mục

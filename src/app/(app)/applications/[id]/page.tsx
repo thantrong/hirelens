@@ -5,6 +5,7 @@ import { allowedHrDecisions } from "@/domain/transitions";
 import { DecisionForm } from "./decision-form";
 import { NoteForm } from "./note-form";
 import { ParseAction } from "./parse-action";
+import { CandidateForm } from "./candidate-form";
 import { LinkButton } from "@/components/ui/link-button";
 import {
   ApplicationStatusBadge,
@@ -14,7 +15,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
-import { ArrowLeft, Download, Mail, MapPin, Phone, Sparkles, StickyNote } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Download, Mail, MapPin, Phone, Sparkles, StickyNote } from "lucide-react";
 
 export const dynamic = "force-dynamic";
 
@@ -29,11 +30,15 @@ const fmtDate = (d: Date) => new Date(d).toLocaleString("vi-VN");
 
 export default async function ApplicationDetailPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams: Promise<{ warn?: string }>;
 }) {
   const user = await requireUser();
   const { id } = await params;
+  const sp = await searchParams;
+  const warnings = sp.warn ? sp.warn.split("|") : [];
 
   const app = await getApplicationForUser(id, user);
   if (!app) notFound();
@@ -61,6 +66,27 @@ export default async function ApplicationDetailPage({
           <ArrowLeft className="size-4" /> Quay lại danh sách
         </LinkButton>
       </div>
+
+      {warnings.length > 0 && (
+        <div className="flex items-start gap-2 rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+          <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+          <div className="space-y-1">
+            {warnings.includes("CANDIDATE_EMAIL_CONFLICT") && (
+              <p>
+                Email trong CV đã trùng với một ứng viên khác. Hệ thống không
+                tự gán email này. Bạn có thể kiểm tra và cập nhật trong phần
+                thông tin ứng viên.
+              </p>
+            )}
+            {warnings.filter((w) => w !== "CANDIDATE_EMAIL_CONFLICT").length > 0 && (
+              <p>
+                Có thông tin cần kiểm tra sau khi quét CV. Vui lòng xem lại
+                phần thông tin ứng viên.
+              </p>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Header */}
       <div className="flex flex-wrap items-start justify-between gap-4">
@@ -184,25 +210,41 @@ export default async function ApplicationDetailPage({
             <CardHeader>
               <CardTitle>Thông tin ứng viên</CardTitle>
             </CardHeader>
-            <CardContent className="space-y-3 text-sm">
-              {app.candidate.email && (
-                <a href={`mailto:${app.candidate.email}`} className="flex items-center gap-2 text-muted-foreground hover:text-foreground">
-                  <Mail className="size-4" /> {app.candidate.email}
-                </a>
-              )}
-              {app.candidate.phone && (
-                <a href={`tel:${app.candidate.phone}`} className="flex items-center gap-2 text-muted-foreground hover:text-foreground">
-                  <Phone className="size-4" /> {app.candidate.phone}
-                </a>
-              )}
-              {app.candidate.location && (
-                <p className="flex items-center gap-2 text-muted-foreground">
-                  <MapPin className="size-4" /> {app.candidate.location}
-                </p>
-              )}
-              {!app.candidate.email && !app.candidate.phone && !app.candidate.location && (
-                <p className="text-muted-foreground">Không có thêm thông tin.</p>
-              )}
+            <CardContent className="space-y-3">
+              <div className="space-y-2 text-sm">
+                {app.candidate.email && (
+                  <a href={`mailto:${app.candidate.email}`} className="flex items-center gap-2 text-muted-foreground hover:text-foreground">
+                    <Mail className="size-4" /> {app.candidate.email}
+                  </a>
+                )}
+                {app.candidate.phone && (
+                  <a href={`tel:${app.candidate.phone}`} className="flex items-center gap-2 text-muted-foreground hover:text-foreground">
+                    <Phone className="size-4" /> {app.candidate.phone}
+                  </a>
+                )}
+                {app.candidate.location && (
+                  <p className="flex items-center gap-2 text-muted-foreground">
+                    <MapPin className="size-4" /> {app.candidate.location}
+                  </p>
+                )}
+                {app.candidate.linkedinUrl && (
+                  <a href={app.candidate.linkedinUrl} target="_blank" rel="noreferrer" className="flex items-center gap-2 text-muted-foreground hover:text-primary">
+                    LinkedIn · {app.candidate.linkedinUrl}
+                  </a>
+                )}
+                {app.candidate.githubUrl && (
+                  <a href={app.candidate.githubUrl} target="_blank" rel="noreferrer" className="flex items-center gap-2 text-muted-foreground hover:text-primary">
+                    GitHub · {app.candidate.githubUrl}
+                  </a>
+                )}
+                {app.candidate.portfolioUrl && (
+                  <a href={app.candidate.portfolioUrl} target="_blank" rel="noreferrer" className="flex items-center gap-2 text-muted-foreground hover:text-primary">
+                    Portfolio · {app.candidate.portfolioUrl}
+                  </a>
+                )}
+              </div>
+              <hr className="border-border" />
+              <CandidateForm candidate={app.candidate} appId={app.id} />
             </CardContent>
           </Card>
 

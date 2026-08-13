@@ -63,7 +63,11 @@ export function UploadForm({
         setError(data.error ?? "Không thể tải lên CV.");
         return;
       }
-      router.push(`/applications/${data.application.id}`);
+      const warnings: string[] = Array.isArray(data.warnings) ? data.warnings : [];
+      const qs = warnings.length
+        ? `?warn=${encodeURIComponent(warnings.join("|"))}`
+        : "";
+      router.push(`/applications/${data.application.id}${qs}`);
       router.refresh();
     } catch {
       setError("Có lỗi xảy ra, vui lòng thử lại.");
@@ -77,7 +81,8 @@ export function UploadForm({
       <CardHeader>
         <CardTitle>Thông tin ứng viên</CardTitle>
         <CardDescription>
-          Tất cả các trường ngoài tên đều có thể bỏ trống
+          Chỉ cần chọn Job + file CV. Các trường thông tin ứng viên có thể
+          bỏ trống để hệ thống tự quét từ CV.
         </CardDescription>
       </CardHeader>
       <CardContent>
@@ -106,8 +111,8 @@ export function UploadForm({
             )}
           </div>
           <div className="space-y-2">
-            <Label htmlFor="fullName">Họ và tên *</Label>
-            <Input id="fullName" name="fullName" required placeholder="Nguyễn Văn A" />
+            <Label htmlFor="fullName">Họ và tên</Label>
+            <Input id="fullName" name="fullName" placeholder="Nguyễn Văn A (để trống để tự quét)" />
           </div>
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-2">
@@ -122,6 +127,20 @@ export function UploadForm({
           <div className="space-y-2">
             <Label htmlFor="location">Địa điểm</Label>
             <Input id="location" name="location" placeholder="Hà Nội, TP. HCM..." />
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="space-y-2">
+              <Label htmlFor="linkedinUrl">LinkedIn</Label>
+              <Input id="linkedinUrl" name="linkedinUrl" placeholder="https://linkedin.com/in/..." />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="githubUrl">GitHub</Label>
+              <Input id="githubUrl" name="githubUrl" placeholder="https://github.com/..." />
+            </div>
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="portfolioUrl">Portfolio / Website</Label>
+            <Input id="portfolioUrl" name="portfolioUrl" placeholder="https://..." />
           </div>
           <div className="space-y-2">
             <Label htmlFor="resume">File CV *</Label>
@@ -145,6 +164,14 @@ export function UploadForm({
                 onChange={(e) => setFileName(e.target.files?.[0]?.name ?? null)}
               />
             </label>
+            <p className="text-xs text-muted-foreground">
+              Gợi ý: đặt tên file theo quy ước{" "}
+              <code className="rounded bg-muted px-1 py-0.5">
+                &lt;Vị trí&gt;_&lt;Tên không dấu&gt;
+              </code>{" "}
+              (vd <code className="rounded bg-muted px-1 py-0.5">Frontend_Engineer_ThanVinhTrong.pdf</code>)
+              để hệ thống tự nhận diện tên ứng viên chính xác hơn.
+            </p>
           </div>
           <div className="flex justify-end gap-2">
             <Button type="button" variant="outline" onClick={() => router.back()}>
