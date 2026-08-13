@@ -48,8 +48,18 @@ export function sanitizeFilename(name: string): string {
 
 // Content-Disposition chuan RFC 5987: filename* cho UTF-8, filename fallback ASCII.
 export function buildContentDisposition(filename: string): string {
+  return buildDisposition(filename, "attachment");
+}
+
+// Preview (xem truoc CV): dung "inline" de trinh duyet hien thi trong iframe/embed,
+// thay vi bat download. Chi ap dung cho PDF (trinh duyet co PDF viewer tich hop).
+export function buildInlineDisposition(filename: string): string {
+  return buildDisposition(filename, "inline");
+}
+
+function buildDisposition(filename: string, mode: "attachment" | "inline"): string {
   const ascii = sanitizeFilename(filename)
     .replace(/[^\x20-\x7e]/g, "_");
   const utf8 = encodeURIComponent(sanitizeFilename(filename));
-  return `attachment; filename="${ascii}"; filename*=UTF-8''${utf8}`;
+  return `${mode}; filename="${ascii}"; filename*=UTF-8''${utf8}`;
 }

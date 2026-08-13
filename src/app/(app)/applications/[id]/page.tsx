@@ -149,6 +149,29 @@ export default async function ApplicationDetailPage({
                 <p className="text-sm text-muted-foreground">Chưa có file CV.</p>
               )}
 
+              {app.resumeFile && (
+                <details
+                  className="mt-3 rounded-md border border-border bg-muted/40 p-3"
+                  open
+                >
+                  <summary className="cursor-pointer text-sm font-medium">
+                    Xem trước CV
+                  </summary>
+                  {app.resumeFile.fileName.toLowerCase().endsWith(".pdf") ? (
+                    <iframe
+                      src={`/api/applications/${app.id}/resume?inline=1`}
+                      title={`Xem trước ${app.resumeFile.fileName}`}
+                      className="mt-2 h-[70vh] w-full rounded-md border border-border bg-white"
+                    />
+                  ) : (
+                    <p className="mt-2 text-xs text-muted-foreground">
+                      File DOCX không xem trước trực tiếp được trong trình duyệt.
+                      Vui lòng dùng nút &quot;Tải xuống&quot; để mở file.
+                    </p>
+                  )}
+                </details>
+              )}
+
               {app.resumeFile?.parseStatus === "FAILED" &&
                 app.resumeFile.parseError && (
                   <p className="mt-3 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
