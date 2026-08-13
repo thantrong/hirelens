@@ -164,6 +164,8 @@ model ResumeFile {
   fileType      String
   fileSize      Int
   parsedText    String?
+  parseWarnings Json?          // P2.2: warnings parse persist (refresh/reopen khong mat)
+  structuredResume Json?       // P1.3: StructuredResume cho Phase 4 input
   parseStatus   ParseStatus @default(PENDING)
   parseError    String?
   uploadedById  String

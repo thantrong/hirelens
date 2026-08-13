@@ -22,11 +22,11 @@ export default async function NewApplicationPage({
           Chọn vị trí + file CV. Thông tin ứng viên để trống để hệ thống tự
           quét từ CV (PDF, DOCX — tối đa 10MB). Đặt tên file theo quy ước{" "}
           <code className="rounded bg-muted px-1 py-0.5">
-            &lt;Vị trí&gt;_&lt;Tên không dấu&gt;
+            &lt;Họ tên&gt;_&lt;Vị trí&gt;
           </code>{" "}
           (vd{" "}
           <code className="rounded bg-muted px-1 py-0.5">
-            Frontend_Engineer_ThanVinhTrong.pdf
+            Than_Vinh_Trong_Frontend_Engineer.pdf
           </code>
           ) để nhận diện tên chính xác.
         </p>

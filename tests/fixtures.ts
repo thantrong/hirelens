@@ -43,6 +43,34 @@ export function makeEmptyPdf(): Buffer {
   return buildPdf("q\nQ\n");
 }
 
+// PDF hai cot (P2.3): header full-width + sidebar trai + cot chinh phai.
+// Stream order CO Y ghi sidebar truoc, roi header, roi cot phai (mô phỏng bug
+// Canva: thứ tự luồng != thứ tự thị giác). MediaBox 612x792 -> midline 306.
+export function makeTwoColumnPdf(): Buffer {
+  // [x, y, text] — thứ tự dòng = thứ tự trong content stream (scrambled).
+  const lines: Array<[number, number, string]> = [
+    // 1. sidebar trai (viết TRƯỚC header trong stream)
+    [50, 600, "Email: a@b.com"],
+    [50, 580, "Phone: 0901234567"],
+    [50, 560, "Địa chỉ: Da Nang"],
+    [50, 520, "KỸ NĂNG"],
+    [50, 500, "TypeScript"],
+    [50, 480, "React"],
+    // 2. header full-width (text đủ rộng để vắt qua midline 306)
+    [150, 740, "NGUYEN VAN A - FRONTEND ENGINEER"],
+    // 3. cot chinh phai
+    [320, 620, "KINH NGHIỆM"],
+    [320, 600, "Công ty A - 2020 - 2023"],
+    [320, 580, "Xây dashboard phân tích"],
+    [320, 540, "HỌC VẤN"],
+    [320, 520, "ĐH Bách Khoa - 2019"],
+  ];
+  const content = lines
+    .map(([x, y, t]) => `BT /F1 12 Tf ${x} ${y} Td (${escPdf(t)}) Tj ET`)
+    .join("\n");
+  return buildPdf(content);
+}
+
 // DOCX toi gian: [Content_Types].xml + _rels/.rels + word/document.xml (jszip).
 export async function makeDocx(text: string): Promise<Buffer> {
   const zip = new JSZip();

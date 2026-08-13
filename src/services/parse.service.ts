@@ -20,6 +20,7 @@ import {
   type CandidateExtraction,
   type ExtractedField,
 } from "@/domain/resume-parsing";
+import { buildStructuredResume } from "@/domain/resume-layout";
 import { canTransition } from "@/domain/transitions";
 import type { AuthContext } from "@/services/job.service";
 
@@ -63,10 +64,10 @@ async function doParse(applicationId: string): Promise<ParseResult> {
     return { ok: false, error: "RESUME_FILE_MISSING", message: "Không tìm thấy file CV trên hệ thống." };
   }
 
-  // 2. Parse PDF/DOCX -> text
-  let rawText: string;
+  // 2. Parse PDF/DOCX -> ParsedResumeDocument (layout-aware, P1.1)
+  let parsedDoc: Awaited<ReturnType<typeof parseResumeBuffer>>;
   try {
-    rawText = await parseResumeBuffer(file.buffer, resumeFile.fileType);
+    parsedDoc = await parseResumeBuffer(file.buffer, resumeFile.fileType);
   } catch (e) {
     // Chi message nghiep vu (ResumeParseError) duoc hien len UI.
     // Loi internal (pdfjs/mammoth/Prisma/fs) -> message generic + log chi tiet
@@ -85,7 +86,7 @@ async function doParse(applicationId: string): Promise<ParseResult> {
     return { ok: false, error: "PARSE_FAILED", message };
   }
 
-  const text = cleanParsedText(rawText);
+  const text = cleanParsedText(parsedDoc.orderedText);
   if (text.length === 0) {
     const message =
       "CV không có lớp văn bản. Vui lòng tải lên PDF có text hoặc DOCX.";
@@ -97,8 +98,13 @@ async function doParse(applicationId: string): Promise<ParseResult> {
   // thieu/placeholder, KHONG ghi de du lieu HR nhap / da confirmed.
   // Email la unique (dedup theo email) -> neu trich ra email da thuoc candidate
   // khac, bo qua + tra warning CANDIDATE_EMAIL_CONFLICT (khong claim, khong merge).
-  const extracted = extractCandidateInfo(text);
+  const extracted = extractCandidateInfo(text, parsedDoc.blocks);
+  // P1.3: xay StructuredResume (Phase 4 input) + layout warnings.
+  const structured = buildStructuredResume(parsedDoc.blocks, text);
   const warnings: string[] = [];
+  for (const w of structured.warnings) {
+    if (!warnings.includes(w)) warnings.push(w);
+  }
   const candUpdate: {
     fullName?: string;
     email?: string;
@@ -161,7 +167,13 @@ async function doParse(applicationId: string): Promise<ParseResult> {
     await prisma.$transaction(async (tx) => {
       await tx.resumeFile.update({
         where: { id: resumeFile.id },
-        data: { parsedText: text, parseStatus: "SUCCESS", parseError: null },
+        data: {
+          parsedText: text,
+          parseWarnings: warnings,
+          structuredResume: JSON.parse(JSON.stringify(structured)),
+          parseStatus: "SUCCESS",
+          parseError: null,
+        },
       });
       if (Object.keys(candUpdate).length > 0) {
         await tx.candidate.update({

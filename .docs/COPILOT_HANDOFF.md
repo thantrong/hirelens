@@ -6,6 +6,7 @@ You are the coding agent in VS Code for this project.
 
 Read these files first:
 
+- `.docs/PHASE_3_LAYOUT_REVIEW_BY_CODEX.md` (current blocking review; read first)
 - `.docs/PHASE_3_REVIEW_BY_CODEX.md` (current blocking review; read first)
 - `.docs/PHASE_2_REVIEW_BY_CODEX.md` (resolved Phase 2 review)
 - `.docs/IMPLEMENTATION_REVIEW_BY_CODEX.md` (resolved Phase 1 review)
@@ -16,14 +17,13 @@ Read these files first:
 
 ## Current Instruction
 
-Phase 3 implementation has been reviewed. Resolve every P1 finding in
-`.docs/PHASE_3_REVIEW_BY_CODEX.md` before continuing Phase 4 AI Screening.
-
-The review also adds the business workflow "upload CV -> automatically extract
-and fill Candidate information -> HR reviews/edits". Implement its confidence,
-field precedence and email-conflict rules; do not treat a regex match as trusted
-candidate data. After the fixes, fill in the `Agent Response` section with files
-changed, automated tests, browser verification and remaining risks.
+Phase 3 workflow review has been resolved, but the layout re-review is now
+blocking Phase 4. Resolve every P1 finding in
+`.docs/PHASE_3_LAYOUT_REVIEW_BY_CODEX.md` before treating parsed resume text as
+stable AI input. Preserve PDF coordinates/regions, keep filename-first full-name
+extraction as the accepted business rule, and add an anonymized two-column
+regression fixture. Do not solve the Canva CV by adding more stopwords or
+OCR-ing a PDF that already has a text layer.
 
 ## Project
 

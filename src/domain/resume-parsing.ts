@@ -1,5 +1,6 @@
 // Pure helpers cho xu ly text CV (Phase 3 Resume Parsing).
 // Khong dep -> unit-test duoc, khong can DB.
+import { findValueNearLabel, type ResumeTextBlock } from "@/domain/resume-layout";
 //
 // Contract confidence (P1.3 - .docs/PHASE_3_REVIEW_BY_CODEX.md):
 //   Chi HIGH confidence duoc auto-persist vao Candidate.
@@ -201,7 +202,7 @@ function extractFullName(text: string): ExtractedField<string> | undefined {
 // ============================================================
 // Extraction tong hop (P1.3 - contract confidence).
 // ============================================================
-export function extractCandidateInfo(text: string): CandidateExtraction {
+export function extractCandidateInfo(text: string, blocks?: ResumeTextBlock[]): CandidateExtraction {
   const out: CandidateExtraction = { warnings: [] };
 
   const fullName = extractFullName(text);
@@ -245,16 +246,31 @@ export function extractCandidateInfo(text: string): CandidateExtraction {
     break;
   }
 
-  // Location: chi nhan khi co nhan Address/Location/địa chỉ (label o dau hoac cuoi dong).
-  for (const line of cleanParsedText(text).split("\n")) {
-    if (!/(address|location|dia chi|địa chỉ)/i.test(line)) continue;
-    const value = line
-      .replace(/(address|location|dia chi|địa chỉ)\s*[:：-]*/gi, "")
-      .replace(/[.:,;\s]+$/g, "")
-      .trim();
-    if (value.length >= 3) {
-      out.location = { value, confidence: "HIGH" };
-      break;
+  // Location (P2.1 - .docs/PHASE_3_LAYOUT_REVIEW_BY_CODEX.md).
+  // Uu tien SPATIAL (blocks co toa do): value gan label theo toa do -> HIGH neu
+  // cung hang, MEDIUM neu value tren dong khac (khong auto-persist).
+  // Text fallback: label+value cung dong -> HIGH (giu hanh vi cu); khong co
+  // bang chung khong gian thi khong tra location.
+  let locationSet = false;
+  if (blocks && blocks.length > 0) {
+    const spatial = findValueNearLabel(blocks, ["address", "location", "địa chỉ", "dia chi"]);
+    if (spatial && spatial.value.length >= 3) {
+      out.location = { value: spatial.value, confidence: spatial.confidence };
+      locationSet = true;
+    }
+  }
+  if (!locationSet) {
+    for (const line of cleanParsedText(text).split("\n")) {
+      if (!/(address|location|dia chi|địa chỉ)/i.test(line)) continue;
+      const value = line
+        .replace(/(address|location|dia chi|địa chỉ)\s*[:：-]*/gi, "")
+        .replace(/[.:,;\s]+$/g, "")
+        .trim();
+      if (value.length >= 3) {
+        out.location = { value, confidence: "HIGH" };
+        locationSet = true;
+        break;
+      }
     }
   }
 
@@ -306,8 +322,8 @@ function splitCamelCase(token: string): string[] {
 }
 
 // Trich ten tu ten file theo quy uoc. Tra ve ten khong dau, Title Case.
-// Quy uoc: <ViTri>_<Ten_Khong_Dau>.<ext>  (vd "Than_Vinh_Trong_CV.pdf",
-// "Frontend_Engineer_Than_Vinh_Trong.pdf", "NguyenTienDat_AIEngineer_cv.pdf").
+// Quy uoc chinh thuc: <HoTen>_<ViTri>.<ext> (vd
+// "Than_Vinh_Trong_Frontend_Engineer.pdf", "NguyenTienDat_AIEngineer_cv.pdf").
 export function extractNameFromFileName(
   fileName: string,
 ): { value: string; confidence: "HIGH" } | undefined {

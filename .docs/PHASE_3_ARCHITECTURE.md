@@ -8,7 +8,7 @@
 
 Chuyển hồ sơ ứng viên (PDF/DOCX) thành dữ liệu có cấu trúc, tự động điền vào
 `Candidate` kèm cơ chế tin cậy (confidence) để không ghi đè dữ liệu HR đã nhập,
-và quy ước tên file (`<ViTri>_<Ten_Khong_Dau>.<ext>`) để xác định tên ứng viên
+và quy ước tên file (`<HoTen>_<ViTri>.<ext>`) để xác định tên ứng viên
 chính xác.
 
 ## 2. Constraints
@@ -42,7 +42,7 @@ src/infrastructure/queue/job-queue.ts     (enqueue, khong bao gio rethrow)
 ```mermaid
 flowchart TD
     U[Upload Job + CV-only] --> S[fileStorage.read]
-    S --> P[parseResumeBuffer: PDF/DOCX -> text]
+    S --> P[parseResumeBuffer: PDF/DOCX -> ParsedResumeDocument (layout)]
     P --> C[cleanParsedText]
     C -->|empty| E[PARSE_EMPTY -> mark FAILED]
     C --> X[extractCandidateInfo: confidence]
@@ -67,7 +67,7 @@ Moi logic quyet dinh la pure function, test duoc ngay khong can DB:
   di nen bat duoc "TP.Hồ Chí Minh").
 - Quy uoc ten file (diem nhan theo chi dao nguoi dung):
   - `extractNameFromFileName` nhan dien ten tu ten file theo quy uoc
-    `<ViTri>_<Ten_Khong_Dau>.<ext>`; ho tro ca camelCase
+    `<HoTen>_<ViTri>.<ext>` (order-agnostic, accepted P1.2); ho tro ca camelCase
     (`NguyenTienDat_AIEngineer_cv.pdf`), tach acronym-safe giu nguyen "CV"/"AI".
   - `findNameInText` dung ten khong dau tu file de TIM BAN CO DAU trong CV;
     pass 2 koi phuc ca artifact pdfjs tach chu: `THÂN V Ĩ NH TR Ọ NG` ->

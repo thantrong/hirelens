@@ -2,10 +2,9 @@
 
 ## Current Phase
 
-Phase 3 re-review (DONE): Resume Parsing + automatic Candidate information extraction.
+Phase 3 layout re-review: multi-column parsing and stable Phase 4 input.
 
-`.docs/PHASE_3_REVIEW_BY_CODEX.md` da duoc resolve (all P1/P2 findings fixed).
-Next: Phase 4 - AI Screening.
+Resolve `.docs/PHASE_3_LAYOUT_REVIEW_BY_CODEX.md` before Phase 4 AI Screening.
 
 ## Phase 1 Review Gate
 
@@ -105,6 +104,18 @@ Review source: `.docs/PHASE_3_REVIEW_BY_CODEX.md`
 - [x] Mark unexpected parse/persistence failures as FAILED (P2.1).
 - [x] Remove broken fake ResumeFile seed references - seed only users + jobs (P2.2).
 - [x] Update README and pass the complete Phase 3 re-review gate (P2.3).
+
+## Phase 3 Layout Re-review Gate
+
+Review source: `.docs/PHASE_3_LAYOUT_REVIEW_BY_CODEX.md` (DONE - commit `phase3_layout_structured`)
+
+- [x] Preserve PDF coordinates/font metadata and reconstruct columns/regions.
+- [x] Keep filename-first full-name extraction as the accepted business rule.
+- [x] Define structured/ordered resume input for Phase 4.
+- [x] Extract spatial label/value fields such as location.
+- [x] Persist parse warnings so they survive refresh/reopen.
+- [x] Add an anonymized two-column Canva-style regression fixture.
+- [x] Pass the full automated and browser re-review gate.
 
 ## Phase 4 - AI Screening
 

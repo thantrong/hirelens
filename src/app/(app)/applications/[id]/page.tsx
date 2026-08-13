@@ -38,10 +38,15 @@ export default async function ApplicationDetailPage({
   const user = await requireUser();
   const { id } = await params;
   const sp = await searchParams;
-  const warnings = sp.warn ? sp.warn.split("|") : [];
-
   const app = await getApplicationForUser(id, user);
   if (!app) notFound();
+
+  // P2.2: warnings doc tu DB (parseWarnings, persist) + query string (redirect sau upload).
+  const dbWarnings: string[] = Array.isArray(app.resumeFile?.parseWarnings)
+    ? (app.resumeFile.parseWarnings as string[])
+    : [];
+  const queryWarnings = sp.warn ? sp.warn.split("|") : [];
+  const warnings = [...new Set([...dbWarnings, ...queryWarnings])];
 
   const allowedDecisions = allowedHrDecisions(app.status);
   const lockedMessage =
