@@ -19,8 +19,9 @@ export default async function NewApplicationPage({
       <div>
         <h1 className="text-2xl font-bold">Tải lên CV</h1>
         <p className="text-sm text-muted-foreground">
-          Chọn vị trí + file CV. Thông tin ứng viên để trống để hệ thống tự
-          quét từ CV (PDF, DOCX — tối đa 10MB). Đặt tên file theo quy ước{" "}
+          Chọn vị trí + một hoặc nhiều CV. Hệ thống tự phân tích và đánh giá AI
+          cho từng CV (PDF, DOCX, hoặc ảnh JPG/PNG/WebP — tối đa 10MB/tệp, 20
+          tệp/lần). CV ảnh sẽ được đọc nội dung bằng AI. Đặt tên file theo quy ước{" "}
           <code className="rounded bg-muted px-1 py-0.5">
             &lt;Họ tên&gt;_&lt;Vị trí&gt;
           </code>{" "}

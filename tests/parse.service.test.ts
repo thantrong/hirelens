@@ -180,10 +180,10 @@ describe("Resume parsing service", () => {
     expect(saved!.location).toBe("Da Nang");
   });
 
-  it("email trung candidate khac -> warning CANDIDATE_EMAIL_CONFLICT, khong fill", async () => {
+  it("email trung candidate khac van duoc fill cho CV hien tai", async () => {
     const recruiter = await createUser("p6@test.dev", "RECRUITER");
     const { app } = await setupApp(recruiter.id);
-    // Candidate khac da so huu email trong CV
+    // Cung mot nguoi co the nop nhieu CV; moi CV giu Candidate snapshot rieng.
     await prisma.candidate.create({
       data: { fullName: "Ung Vien Khac", email: "a@test.dev" },
     });
@@ -192,11 +192,12 @@ describe("Resume parsing service", () => {
     const result = await parseResume(app.id, authCtx(recruiter));
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    expect(result.warnings).toContain("CANDIDATE_EMAIL_CONFLICT");
+    expect(result.warnings).not.toContain("CANDIDATE_EMAIL_CONFLICT");
 
     const saved = await prisma.candidate.findUnique({ where: { id: app.candidateId } });
-    expect(saved!.email).toBeNull();
-    expect(saved!.phone).toBe("0912345678"); // phone van fill binh thuong
+    expect(saved!.email).toBe("a@test.dev");
+    expect(saved!.phone).toBe("0912345678");
+    expect(await prisma.candidate.count({ where: { email: "a@test.dev" } })).toBe(2);
   });
 
   it("RBAC: recruiter khac khong parse duoc; ADMIN thi duoc", async () => {
@@ -221,6 +222,40 @@ describe("Resume parsing service", () => {
     await expect(parseResume(app.id, authCtx(recruiter))).rejects.toThrow(
       "PARSE_NOT_ALLOWED",
     );
+    await expect(
+      parseResume(app.id, authCtx(recruiter), { force: true }),
+    ).rejects.toThrow("PARSE_NOT_ALLOWED");
+  });
+
+  it("force re-parse SCREENED huy snapshot AI cu va dua ve PARSED", async () => {
+    const recruiter = await createUser("force-parse@test.dev", "RECRUITER");
+    const { app } = await setupApp(recruiter.id, { status: "SCREENED" });
+    await attachResume(app.id, recruiter.id, parsePdfText([]));
+    const evaluation = await prisma.aiEvaluation.create({
+      data: {
+        applicationId: app.id,
+        status: "SUCCESS",
+        isCurrent: true,
+        score: 80,
+        recommendation: "STRONG_FIT",
+      },
+    });
+    await prisma.application.update({
+      where: { id: app.id },
+      data: { currentScore: 80, currentRecommendation: "STRONG_FIT" },
+    });
+
+    const result = await parseResume(app.id, authCtx(recruiter), { force: true });
+    expect(result.ok).toBe(true);
+
+    const saved = await prisma.application.findUnique({ where: { id: app.id } });
+    const oldEvaluation = await prisma.aiEvaluation.findUnique({
+      where: { id: evaluation.id },
+    });
+    expect(saved?.status).toBe("PARSED");
+    expect(saved?.currentScore).toBeNull();
+    expect(saved?.currentRecommendation).toBe("UNKNOWN");
+    expect(oldEvaluation?.isCurrent).toBe(false);
   });
 
   it("P2.1: transaction that bai -> PARSE_STORE_FAILED + ResumeFile FAILED", async () => {

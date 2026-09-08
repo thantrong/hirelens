@@ -1,8 +1,13 @@
 import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/session";
-import { getApplicationForUser } from "@/services/application.service";
+import {
+  getApplicationForUser,
+} from "@/services/application.service";
 import { allowedHrDecisions } from "@/domain/transitions";
+import { isImageResumeType } from "@/services/resume.service";
 import { DecisionForm } from "./decision-form";
+import { InterviewCard } from "./interview-card";
+import { getInterviewForUser } from "@/services/interview.service";
 import { NoteForm } from "./note-form";
 import { ParseAction } from "./parse-action";
 import { CandidateForm } from "./candidate-form";
@@ -15,8 +20,19 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { ResumePdfFrame } from "@/components/resume-pdf-frame";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { EmptyState } from "@/components/ui/empty-state";
-import { AlertTriangle, ArrowLeft, Download, Mail, MapPin, Phone, Sparkles, StickyNote } from "lucide-react";
+import {
+  AlertTriangle,
+  ArrowLeft,
+  CalendarClock,
+  Download,
+  Mail,
+  MapPin,
+  Phone,
+  StickyNote,
+} from "lucide-react";
+import { EvaluationSection, type EvalData } from "./evaluation-section";
+import { ApplicationViewTracker } from "./application-view-tracker";
+import { EmailSection, type EmailHistoryItem } from "./email-section";
 
 export const dynamic = "force-dynamic";
 
@@ -50,6 +66,19 @@ export default async function ApplicationDetailPage({
   const warnings = [...new Set([...dbWarnings, ...queryWarnings])];
 
   const allowedDecisions = allowedHrDecisions(app.status);
+
+  // Lich phong van hien hanh (neu co) - Phase 6.
+  const interviewScheduleRow = await getInterviewForUser(id, user).catch(() => null);
+  const interviewDto = interviewScheduleRow
+    ? {
+        scheduledAt: interviewScheduleRow.scheduledAt.toISOString(),
+        durationMin: interviewScheduleRow.durationMin,
+        location: interviewScheduleRow.location,
+        notes: interviewScheduleRow.notes,
+        status: interviewScheduleRow.status,
+        reminderSentAt: interviewScheduleRow.reminderSentAt?.toISOString() ?? null,
+      }
+    : null;
   const lockedMessage =
     app.status === "UPLOADED"
       ? "Hồ sơ cần được phân tích xong trước khi có thể quyết định."
@@ -61,12 +90,42 @@ export default async function ApplicationDetailPage({
     (app.resumeFile.parseStatus === "PENDING" ||
       app.resumeFile.parseStatus === "FAILED") &&
     (app.status === "UPLOADED" || app.status === "PARSED");
+  const parseReady =
+    !!app.resumeFile &&
+    app.resumeFile.parseStatus === "SUCCESS" &&
+    !!app.resumeFile.parseArtifact;
   const kb = app.resumeFile
     ? `${(app.resumeFile.fileSize / 1024).toFixed(0)} KB`
     : "";
 
+  // Phase 5.5: email tuyển dụng chi kha dung khi current HR-controlled status
+  // cho phep (INTERVIEW -> mời phỏng vấn; REJECTED -> thư cảm ơn). Khong bao gio
+  // tu SCREENED hay theo AI recommendation.
+  const emailTemplateType =
+    app.status === "INTERVIEW"
+      ? ("INTERVIEW_INVITATION" as const)
+      : app.status === "REJECTED"
+        ? ("REJECTION_THANK_YOU" as const)
+        : null;
+  const emailHistory: EmailHistoryItem[] = app.outboundEmails.map((e) => ({
+    id: e.id,
+    templateType: e.templateType,
+    templateVersion: e.templateVersion,
+    recipient: e.recipient,
+    sender: e.sender,
+    subject: e.subject,
+    status: e.status,
+    providerMessageId: e.providerMessageId,
+    lastError: e.lastError,
+    sentAt: e.sentAt ? e.sentAt.toISOString() : null,
+    failedAt: e.failedAt ? e.failedAt.toISOString() : null,
+    confirmedAt: e.confirmedAt.toISOString(),
+    attempts: e.attempts,
+  }));
+
   return (
     <div className="space-y-6">
+      <ApplicationViewTracker applicationId={app.id} />
       <div>
         <LinkButton href="/applications" variant="ghost" size="sm">
           <ArrowLeft className="size-4" /> Quay lại danh sách
@@ -77,13 +136,6 @@ export default async function ApplicationDetailPage({
         <div className="flex items-start gap-2 rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
           <AlertTriangle className="mt-0.5 size-4 shrink-0" />
           <div className="space-y-1">
-            {warnings.includes("CANDIDATE_EMAIL_CONFLICT") && (
-              <p>
-                Email trong CV đã trùng với một ứng viên khác. Hệ thống không
-                tự gán email này. Bạn có thể kiểm tra và cập nhật trong phần
-                thông tin ứng viên.
-              </p>
-            )}
             {warnings.filter((w) => w !== "CANDIDATE_EMAIL_CONFLICT").length > 0 && (
               <p>
                 Có thông tin cần kiểm tra sau khi quét CV. Vui lòng xem lại
@@ -108,15 +160,22 @@ export default async function ApplicationDetailPage({
           <div className="mt-3 flex flex-wrap items-center gap-2">
             <ApplicationStatusBadge status={app.status} />
             <RecommendationBadge recommendation={app.currentRecommendation} />
-            {app.currentScore !== null && (
+            {app.currentScore !== null && app.evaluations[0]?.status !== "SUCCESS" && (
               <Badge variant="outline">Điểm AI: {app.currentScore}</Badge>
             )}
           </div>
         </div>
       </div>
 
+      <EvaluationSection
+        appId={app.id}
+        evaluation={app.evaluations[0] ? toEvalData(app.evaluations[0]) : null}
+        canEvaluate={parseReady}
+        parseReady={parseReady}
+      />
+
       <div className="grid gap-6 lg:grid-cols-3">
-        <div className="space-y-6 lg:col-span-2">
+        <div className="min-w-0 space-y-6 lg:col-span-2">
           {/* Resume */}
           <Card>
             <CardHeader>
@@ -125,12 +184,12 @@ export default async function ApplicationDetailPage({
             <CardContent>
               {app.resumeFile ? (
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex items-center gap-3">
+                  <div className="min-w-0 flex items-center gap-3">
                     <span className="flex size-10 items-center justify-center rounded-lg bg-primary/10 text-primary">
                       <Download className="size-5" />
                     </span>
-                    <div>
-                      <p className="text-sm font-medium">{app.resumeFile.fileName}</p>
+                    <div className="min-w-0">
+                      <p className="break-all text-sm font-medium">{app.resumeFile.fileName}</p>
                       <p className="text-xs text-muted-foreground">
                         {kb} · <ParseStatusBadge status={app.resumeFile.parseStatus} />
                       </p>
@@ -162,6 +221,14 @@ export default async function ApplicationDetailPage({
                     <ResumePdfFrame
                       infoUrl={`/api/applications/${app.id}/resume?info=1`}
                       src={`/api/applications/${app.id}/resume?inline=1`}
+                    />
+                  ) : isImageResumeType(app.resumeFile.fileType) ? (
+                    // Phase 5.6: CV anh xem truc tiep bang <img> (trinh duyet tu hien).
+                    /* eslint-disable-next-line @next/next/no-img-element */
+                    <img
+                      src={`/api/applications/${app.id}/resume?inline=1`}
+                      alt="Xem trước CV"
+                      className="mt-2 max-h-[70vh] w-auto max-w-full rounded-md border border-border"
                     />
                   ) : (
                     <p className="mt-2 text-xs text-muted-foreground">
@@ -210,6 +277,14 @@ export default async function ApplicationDetailPage({
             </CardHeader>
             <CardContent className="space-y-4">
               <DecisionForm appId={app.id} allowed={allowedDecisions} lockedMessage={lockedMessage} />
+              {app.status === "INTERVIEW" && (
+                <div className="rounded-md border border-primary/30 bg-primary/5 p-3">
+                  <h3 className="mb-2 flex items-center gap-2 text-sm font-semibold">
+                    <CalendarClock className="size-4 text-primary" /> Lịch phỏng vấn
+                  </h3>
+                  <InterviewCard appId={app.id} initial={interviewDto} />
+                </div>
+              )}
               {app.decisions.length === 0 ? (
                 <p className="text-sm text-muted-foreground">
                   Chưa có quyết định nào.
@@ -240,9 +315,26 @@ export default async function ApplicationDetailPage({
               )}
             </CardContent>
           </Card>
+
+          {/* Recruitment email (Phase 5.5): chi hien thi khi status HR cho phep */}
+  {(emailTemplateType || emailHistory.length > 0) && (
+            <Card>
+              <CardHeader>
+                <CardTitle>Email tuyển dụng</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <EmailSection
+                  appId={app.id}
+                  templateType={emailTemplateType}
+                  candidateEmail={app.candidate.email}
+                  history={emailHistory}
+                />
+              </CardContent>
+            </Card>
+          )}
         </div>
 
-        <div className="space-y-6">
+        <div className="min-w-0 space-y-6">
           {/* Candidate info */}
           <Card>
             <CardHeader>
@@ -312,25 +404,6 @@ export default async function ApplicationDetailPage({
             </CardContent>
           </Card>
 
-          {/* AI placeholder (Phase 4) */}
-          <Card>
-            <CardHeader>
-              <CardTitle>Đánh giá AI</CardTitle>
-            </CardHeader>
-            <CardContent>
-              {app.evaluations.length === 0 ? (
-                <p className="flex items-center gap-2 text-sm text-muted-foreground">
-                  <Sparkles className="size-4" /> AI screening sẽ có trong giai đoạn tiếp theo.
-                </p>
-              ) : (
-                <EmptyState
-                  icon={Sparkles}
-                  title="Đã có đánh giá AI"
-                  description="Chi tiết sẽ hiển thị trong giai đoạn AI screening."
-                />
-              )}
-            </CardContent>
-          </Card>
         </div>
       </div>
     </div>
@@ -341,6 +414,48 @@ export default async function ApplicationDetailPage({
 // P2.2: debug view hien thi Parse Artifact (PHASE_3_TO_4_DESIGN.md Section 3):
 // deterministic fields + warnings + blocks/regions. KHONG hien section-splitting
 // (do la trach nhiem Phase 4 - AI).
+function toEvalData(e: {
+  id: string;
+  status: string;
+  provider: string | null;
+  model: string | null;
+  score: number | null;
+  recommendation: string | null;
+  summary: string | null;
+  criteria: unknown;
+  candidatePatches: unknown;
+  matchedSkills: unknown;
+  missingSkills: unknown;
+  strengths: unknown;
+  weaknesses: unknown;
+  interviewQuestions: unknown;
+  errorMessage: string | null;
+  completedAt: Date | null;
+  promptVersion: string | null;
+  schemaVersion: string | null;
+}): EvalData {
+  return {
+    id: e.id,
+    status: e.status as EvalData["status"],
+    provider: e.provider,
+    model: e.model,
+    score: e.score,
+    recommendation: e.recommendation,
+    summary: e.summary,
+    criteria: e.criteria as EvalData["criteria"],
+    candidatePatches: e.candidatePatches as EvalData["candidatePatches"],
+    matchedSkills: e.matchedSkills as EvalData["matchedSkills"],
+    missingSkills: e.missingSkills as EvalData["missingSkills"],
+    strengths: e.strengths as EvalData["strengths"],
+    weaknesses: e.weaknesses as EvalData["weaknesses"],
+    interviewQuestions: e.interviewQuestions as EvalData["interviewQuestions"],
+    errorMessage: e.errorMessage,
+    completedAt: e.completedAt,
+    promptVersion: e.promptVersion,
+    schemaVersion: e.schemaVersion,
+  };
+}
+
 type DeterministicFieldData = {
   field: string;
   value: string;
@@ -356,6 +471,16 @@ type ParseArtifactData = {
   blocks?: Array<{ id: string; regionId?: string; text: string }>;
   regionOrderCandidates?: RegionOrderData[];
 };
+
+// Nhan tieng Viet cho warning codes (Phase 5.6: them AI_TRANSCRIBED).
+const WARNING_LABELS: Record<string, string> = {
+  AI_TRANSCRIBED: "CV được đọc bằng AI (ảnh/PDF scan) — nên kiểm tra lại nội dung.",
+  TEXT_LAYER_LOW_QUALITY: "Lớp văn bản của CV chất lượng thấp.",
+  OCR_RECOMMENDED: "Nên dùng CV có lớp văn bản chuẩn để phân tích chính xác hơn.",
+};
+function warningLabel(code: string): string {
+  return WARNING_LABELS[code] ?? code;
+}
 
 function ParseArtifactView({ data }: { data: ParseArtifactData }) {
   const fields = data.deterministicFields ?? [];
@@ -377,7 +502,7 @@ function ParseArtifactView({ data }: { data: ParseArtifactData }) {
               <li key={i} className="rounded border border-border bg-card px-2 py-1">
                 <span className="font-medium">{f.field}</span>
                 <span
-                  className={`ml-2 rounded px-1 py-0.5 text-[10px] font-semibold ${
+                  className={`ml-2 rounded px-1 py-0.5 text-xs font-semibold ${
                     f.confidence === "HIGH"
                       ? "bg-emerald-100 text-emerald-700"
                       : f.confidence === "MEDIUM"
@@ -389,7 +514,7 @@ function ParseArtifactView({ data }: { data: ParseArtifactData }) {
                 </span>
                 <span className="block text-muted-foreground">{f.value}</span>
                 {f.sourceBlockIds.length > 0 && (
-                  <span className="block text-[10px] text-muted-foreground/70">
+                  <span className="block text-xs text-muted-foreground">
                     blocks: {f.sourceBlockIds.join(", ")}
                   </span>
                 )}
@@ -403,7 +528,7 @@ function ParseArtifactView({ data }: { data: ParseArtifactData }) {
           <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Warnings</p>
           <ul className="mt-1 space-y-0.5">
             {warnings.map((w, i) => (
-              <li key={i} className="text-amber-700">{w}</li>
+              <li key={i} className="text-amber-700">{warningLabel(w)}</li>
             ))}
           </ul>
         </div>

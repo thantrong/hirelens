@@ -7,6 +7,8 @@ You are the coding agent in VS Code for this project.
 Read these files first:
 
 - `.docs/PHASE_3_TO_4_DESIGN.md` (current source of truth for Phase 3/4 boundary)
+- `.docs/PHASE_4_GEMINI_DESIGN.md` (current provider and quota source of truth)
+- `.docs/PHASE_4_DEEPSEEK_DESIGN.md` (current Phase 4 implementation source of truth)
 - `.docs/PHASE_3_LAYOUT_REVIEW_BY_CODEX.md` (targeted open findings)
 - `.docs/PHASE_3_REVIEW_BY_CODEX.md` (resolved functional review/history)
 - `.docs/PHASE_2_REVIEW_BY_CODEX.md` (resolved Phase 2 review)
@@ -29,9 +31,11 @@ service, not the model, validates evidence and computes the total score. Never
 overwrite HR-entered data, never invent missing facts, and keep HR as the final
 decision maker.
 
-Finish the targeted Phase 3 gate before wiring the AI provider. Do not solve the
-Canva regression with template-specific stopwords or OCR a PDF that already has
-a usable text layer.
+Phase 3 gate is complete. Phase 4 now uses native Google Gemini
+`gemini-3.5-flash-lite`, while all business logic remains behind `AiProvider`.
+Structured output and evidence validation are mandatory. Google free tier may
+use submitted data to improve products, so use only synthetic, anonymized or
+explicitly consented CVs.
 
 ## Project
 
@@ -64,16 +68,21 @@ JD + multiple resumes -> resume parsing -> AI evaluation -> candidate ranking ->
 - Do not build a full ATS too early.
 - Do not build UI before the database schema is clear.
 
-## Current Next Task
+## Current Status (2026-08-14)
 
-1. Finish only the targeted Phase 3 boundary: preserve parse provenance, prevent
-   unsafe cross-region merge and emit uncertainty instead of forcing a template.
-2. Report real-CV regression output and tests before marking the gate complete.
-3. Then implement Phase 4 in the sequence defined in
-   `.docs/PHASE_3_TO_4_DESIGN.md`, starting with versioned schemas, provider
-   interface, evidence validation and deterministic scoring service.
-4. Do not start with UI or a live paid provider. Use a fake provider to lock the
-   workflow and tests first.
+Phase 4 is implemented. Codex repaired provider configuration, concurrent
+idempotency and Candidate patch review after taking over from the previous
+agent. Read `.docs/PHASE_4_IMPLEMENTATION_REVIEW_BY_CODEX.md` for the exact
+verification result.
+
+The local `.env` selects `gemini` and remains gitignored. Gemini 3.5 Flash Lite
+passed both live Phase 4 stages with structured output in about 4.7 seconds.
+Gemini 3.6 Flash also passed in 7.9 seconds; Gemini 3.7 Flash was not selected
+because repeated requests returned HTTP 503 high demand. Do not replace live
+failures with fake scores.
+
+Gemini-specific tests verify schema transport, secret-safe errors, input limits
+and demo quotas. See the implementation review for the latest full test count.
 
 ## Optional Codex CLI Review
 

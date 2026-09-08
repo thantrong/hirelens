@@ -136,7 +136,7 @@ sequenceDiagram
 
     HR->>App: Upload CV (multipart)
     App->>FS: saveResumeFile(file)
-    App->>DB: upsert Candidate (dedup theo email; tao tam neu chua co)
+    App->>DB: create Candidate snapshot rieng cho CV nay
     App->>DB: create Application (UPLOADED)
     App->>DB: create ResumeFile (PENDING, lien ket Application)
     App->>Q: enqueueResumeParse(applicationId)
@@ -216,7 +216,8 @@ HrDecision:
   + aiEvaluationId: String? (nullable FK -> AiEvaluation)
 
 Candidate:
-  email unique nullable (Postgres cho phep nhieu NULL)
+  email nullable, co index nhung KHONG unique
+  moi CV/Application co mot Candidate snapshot rieng
 
 Application:
   index (jobId, status)
@@ -276,11 +277,12 @@ INTERVIEW   -> REJECTED | SHORTLISTED (neu can)
     validate tot; neu tach 2 field (processingStatus + pipelineStatus) se ro hon
     nhung tang scope - de phase sau.
 
-### 5.3 Dedup Candidate
+### 5.3 Candidate snapshot theo CV
 
-- `Candidate.email` unique nullable.
-- Khi parse/upload: neu co email -> tim theo email -> reuse; khong co -> tao moi.
-- Fuzzy matching (phone/name/linkedin) de phase sau.
+- Moi lan upload CV tao mot Candidate snapshot rieng cho Application do.
+- `Candidate.email` va `phone` khong unique; trung thong tin lien he khong phai xung dot.
+- Parser va AI chi dien field con trong tren snapshot hien tai, khong tu dong merge CV.
+- Neu can hop nhat mot nguoi tren nhieu CV, phase sau them Person/Profile entity va thao tac merge co audit.
 
 ### 5.4 Current decision (HrDecision)
 
@@ -298,11 +300,13 @@ INTERVIEW   -> REJECTED | SHORTLISTED (neu can)
 ## 6. AI Pipeline (Chuan bi cho Phase 4)
 
 Chi tiet boundary va contract hien tai: `.docs/PHASE_3_TO_4_DESIGN.md`.
+Provider demo hien tai: `.docs/PHASE_4_GEMINI_DESIGN.md`.
 
 - Interface `AiProvider`:
   - `understandResume(parseArtifact, currentCandidate) -> ResumeUnderstandingResult`
   - `evaluateResume(jobSnapshot, resumeUnderstanding) -> AiScreeningResult`
-  - MVP: OpenAI API / OpenAI-compatible.
+  - MVP demo: Google `gemini-3.5-flash-lite` qua native `generateContent` API.
+  - Fake provider phai khoa workflow/tests truoc khi goi live provider.
 - Zod validate toan bo AI output; service verify evidence va tu tinh total score
   truoc khi persist `SUCCESS`.
 - AI chi de xuat Candidate patch cho field con thieu. Service chi auto-apply khi
@@ -313,7 +317,7 @@ Chi tiet boundary va contract hien tai: `.docs/PHASE_3_TO_4_DESIGN.md`.
   - Chong double-click o UI.
   - Co evaluation PENDING -> khong tao cai moi.
   - Unique (applicationId, promptVersion, inputHash) cho phase sau.
-- Retry: MVP manual ("Run evaluation again"), phase sau auto 1-2 lan.
+- Retry: manual de bao toan quota demo; 429/503 khong tao diem gia.
 
 ---
 
@@ -397,7 +401,7 @@ Theo `TASKS.md`, khong lam UI truoc khi schema ro.
 | ADR-003 | Application la entity trung tam, score khong thuoc Candidate | CHOT |
 | ADR-004 | AiEvaluation la history append-only + current snapshot tren Application | CHOT |
 | ADR-005 | HrDecision.aiEvaluationId nullable (audit) | CHOT |
-| ADR-006 | Dedup Candidate theo email unique nullable | CHOT |
+| ADR-006 | Candidate snapshot theo CV; khong dedup theo email/phone | CHOT |
 | ADR-007 | Prisma enum MVP + TS/Zod mirror cho status/recommendation | CHOT |
 | ADR-008 | Queue + FileStorage abstraction, inline MVP | CHOT |
 | ADR-009 | API Route Handlers cho write ops | CHOT |

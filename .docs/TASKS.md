@@ -2,9 +2,7 @@
 
 ## Current Phase
 
-Phase 3 layout re-review: multi-column parsing and stable Phase 4 input.
-
-Resolve `.docs/PHASE_3_LAYOUT_REVIEW_BY_CODEX.md` before Phase 4 AI Screening.
+Phase 4 AI Screening implementation and provider smoke verification.
 
 ## Phase 1 Review Gate
 
@@ -28,8 +26,6 @@ Review source: `.docs/PHASE_2_REVIEW_BY_CODEX.md`
 - [x] Resolve P2 seed evaluation inconsistency.
 - [x] Reject oversized uploads before buffering the file.
 - [x] Run full verification and fill in Agent Response in the Phase 2 review.
-
-
 
 ## Phase 0 - Foundation (DONE)
 
@@ -56,9 +52,12 @@ Tasks:
 - [x] Seed sample data.
 - [x] Implement auth (Auth.js credentials, JWT, role).
 - [x] Implement Job CRUD (API + service, scope theo user).
-- [x] Implement Candidate model (dedup theo email).
+- [x] Implement Candidate snapshot rieng cho tung CV/Application; cho phep trung email/phone.
 - [x] Implement Application model (central entity).
 - [x] Implement Resume upload placeholder (atomic + PII-safe).
+- [x] Support selecting and uploading up to 20 CVs in one batch with per-file progress and partial failure handling.
+- [x] Automatically run parse and AI evaluation after each uploaded CV; no per-CV manual trigger required.
+- [x] Add row selection and bulk delete, re-parse and re-evaluate actions on the application ranking table.
 - [x] Implement Application list (pagination, filters, ranking sort).
 - [x] Implement Application status update (canTransition).
 - [x] Implement Recruiter notes.
@@ -89,7 +88,7 @@ Tasks:
 - [x] Parse PDF resumes (pdfjs-dist legacy; `hasEOL` line reconstruction, verified on 7 real CVs).
 - [x] Parse DOCX resumes (mammoth).
 - [x] Store parsed text (`ResumeFile.parsedText`, cleanParsedText <= 200k chars).
-- [x] Extract candidate name/email/phone where possible (best-effort; only fills missing/placeholder, skip email unique collision).
+- [x] Extract candidate name/email/phone where possible (best-effort; chi dien field dang trong cua snapshot hien tai).
 - [x] Update parse status (PENDING -> SUCCESS/FAILED; UPLOADED -> PARSED; retry via POST /api/applications/[id]/parse).
 - [x] Show parsed text in application detail (+ error hygiene: only business messages on UI, detail logged server-side).
 - [x] Drop `.doc` (OLE) from whitelist (backend, client accept, UI copy) - reject at upload, not parse.
@@ -102,7 +101,7 @@ Review source: `.docs/PHASE_3_REVIEW_BY_CODEX.md`
 - [x] Stop job titles/skills from being persisted as candidate full names (P1.1).
 - [x] Add real parser fixture and service/RBAC/retry workflow tests (P1.2).
 - [x] Allow Job + CV-only upload and auto-fill high-confidence Candidate fields (P1.3).
-- [x] Add Candidate review/edit flow and explicit email-conflict handling (P1.3).
+- [x] Add Candidate review/edit flow; khong merge cac CV chi vi trung email/phone (P1.3).
 - [x] Mark unexpected parse/persistence failures as FAILED (P2.1).
 - [x] Remove broken fake ResumeFile seed references - seed only users + jobs (P2.2).
 - [x] Update README and pass the complete Phase 3 re-review gate (P2.3).
@@ -122,23 +121,31 @@ Review source: `.docs/PHASE_3_LAYOUT_REVIEW_BY_CODEX.md` + `.docs/DESIGN_COMPLIA
 
 ## Phase 4 - AI Screening
 
-Design source: `.docs/PHASE_3_TO_4_DESIGN.md`
+Design sources:
+
+- `.docs/PHASE_3_TO_4_DESIGN.md` (business boundary)
+- `.docs/PHASE_4_DEEPSEEK_DESIGN.md` (implementation source of truth)
 
 Tasks:
 
-- [ ] Define versioned Zod schemas for resume understanding, evidence and JD screening.
-- [ ] Create `AiProvider` interface plus deterministic fake provider for tests.
-- [ ] Send Job snapshot + Phase 3 parse artifact to AI; treat CV/JD as untrusted data.
-- [ ] Verify evidence block IDs/excerpts and reject unsupported AI facts.
-- [ ] Propose Candidate patches only for missing fields; auto-apply only validated HIGH-confidence patches.
-- [ ] Extract flexible resume facts without requiring every CV to have fixed sections.
-- [ ] Score each rubric criterion; calculate total score in EvaluationService, not in the model.
-- [ ] Validate and store append-only AiEvaluation with input/model/prompt/schema versions.
-- [ ] Implement idempotency by inputHash and safe manual retry.
-- [ ] Transactionally update current evaluation, Application score/recommendation and PARSED -> SCREENED.
-- [ ] Display summary, score breakdown, matched/missing requirements, evidence, warnings and interview questions.
-- [ ] Display AI field suggestions that require HR confirmation.
-- [ ] Test malformed output, fake evidence, provider failure, duplicate run, RBAC and rollback.
+- [x] Define versioned Zod schemas for resume understanding, evidence and JD screening.
+- [x] Create `AiProvider` interface plus deterministic fake provider for tests.
+- [x] Send Job snapshot + Phase 3 parse artifact to AI; treat CV/JD as untrusted data.
+- [x] Verify evidence block IDs/excerpts and reject unsupported AI facts.
+- [x] Propose Candidate patches only for missing fields; auto-apply only validated HIGH-confidence patches.
+- [x] Extract flexible resume facts without requiring every CV to have fixed sections.
+- [x] Score each rubric criterion; calculate total score in EvaluationService, not in the model.
+- [x] Validate and store append-only AiEvaluation with input/model/prompt/schema versions.
+- [x] Implement idempotency by inputHash, partial unique PENDING index and safe manual retry.
+- [x] Transactionally update current evaluation, Application score/recommendation and PARSED -> SCREENED.
+- [x] Display summary, score breakdown, matched/missing requirements, evidence, warnings and interview questions.
+- [x] Display AI field suggestions that require HR confirmation.
+- [x] Test malformed output, fake evidence, provider failure, concurrent duplicate run, RBAC and patch conflicts.
+- [x] Add native Gemini `generateContent`, structured output schemas and local
+  5 RPM / 250k TPM / 20 RPD demo guard.
+- [x] Complete a successful two-stage live smoke with
+  `gemini-3.5-flash-lite`: both schemas, one Candidate patch and all six rubric
+  criteria passed in 4.7s.
 
 ## Phase 5 - Polish And CV-ready
 
@@ -154,9 +161,8 @@ Tasks:
 
 ## Current Task For Copilot
 
-1. Complete the open Phase 3 boundary items above without hard-coding one CV
-   template.
-2. Re-run the real-CV regression, automated tests, lint, build and Prisma
-   validation; append the result to the review document.
-3. Start Phase 4 with schemas + fake provider + evidence validator + scoring
-   service, following `.docs/PHASE_3_TO_4_DESIGN.md`.
+1. Read `.docs/PHASE_4_GEMINI_DESIGN.md` and
+   `.docs/PHASE_4_IMPLEMENTATION_REVIEW_BY_CODEX.md` before changing Phase 4.
+2. Do not silently fall back to FakeAiProvider or another live model.
+3. Keep real third-party CV data off free tier without explicit consent.
+   `gemini-3.7-flash` remains disabled after repeated 503 high-demand responses.

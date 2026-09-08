@@ -1,16 +1,16 @@
 @import "tailwindcss";
 
 :root {
-  --background: #fafafa;
-  --foreground: #18181b;
+  --background: #f5f7f7;
+  --foreground: #182321;
   --card: #ffffff;
-  --border: #e4e4e7;
-  --primary: #4f46e5;
+  --border: #dce4e2;
+  --primary: #176b63;
   --primary-foreground: #ffffff;
-  --muted: #f4f4f5;
-  --muted-foreground: #71717a;
-  --destructive: #dc2626;
-  --ring: #6366f1;
+  --muted: #eef2f1;
+  --muted-foreground: #5f6f6c;
+  --destructive: #c93636;
+  --ring: #23877d;
 }
 
 @theme inline {
@@ -32,8 +32,18 @@
   border-color: var(--border);
 }
 
+html {
+  font-size: 16px;
+}
+
 body {
   background: var(--background);
   color: var(--foreground);
   font-family: var(--font-sans), system-ui, sans-serif;
+  min-width: 320px;
+}
+
+::selection {
+  background: #cce9e5;
+  color: #103f3a;
 }

@@ -4,8 +4,11 @@ import { describe, it, expect, beforeAll, afterEach, vi } from "vitest";
 import { prisma } from "@/lib/prisma";
 import {
   createApplicationWithResume,
+  deleteApplicationForUser,
+  getApplicationForUser,
   listApplicationsForUser,
   ListApplicationsQuerySchema,
+  markApplicationViewedForUser,
 } from "@/services/application.service";
 import { createDecision } from "@/services/decision.service";
 import { fileStorage } from "@/infrastructure/storage/file-storage";
@@ -42,6 +45,98 @@ describe("Application service", () => {
     expect(saved!.resumeFile).not.toBeNull();
     expect(saved!.resumeFile!.parseStatus).toBe("PENDING");
     expect(saved!.status).toBe("UPLOADED");
+  });
+
+  it("moi CV tao Candidate snapshot rieng du email bi trung", async () => {
+    const recruiter = await createUser("duplicate@test.dev", "RECRUITER");
+    const job = await createJob(recruiter.id, "Data Engineer");
+    const candidate = { fullName: "Nguyen Van A", email: "same@test.dev" };
+
+    const first = await createApplicationWithResume({
+      jobId: job.id,
+      user: authCtx(recruiter),
+      source: "upload",
+      candidate,
+      resume: validPdfResume("cv-data.pdf"),
+    });
+    const second = await createApplicationWithResume({
+      jobId: job.id,
+      user: authCtx(recruiter),
+      source: "upload",
+      candidate,
+      resume: validPdfResume("cv-ai.pdf"),
+    });
+
+    expect(first.candidateId).not.toBe(second.candidateId);
+    expect(await prisma.candidate.count({ where: { email: candidate.email } })).toBe(2);
+    expect(await prisma.application.count({ where: { jobId: job.id } })).toBe(2);
+  });
+
+  it("xoa Application thi xoa Candidate snapshot va file rieng", async () => {
+    const recruiter = await createUser("delete@test.dev", "RECRUITER");
+    const job = await createJob(recruiter.id, "Data Engineer");
+    const app = await createApplicationWithResume({
+      jobId: job.id,
+      user: authCtx(recruiter),
+      source: "upload",
+      candidate: { fullName: "Delete Me" },
+      resume: validPdfResume("delete.pdf"),
+    });
+    const deleteSpy = vi.spyOn(fileStorage, "delete").mockResolvedValue();
+
+    await deleteApplicationForUser(app.id, authCtx(recruiter));
+
+    expect(await prisma.application.findUnique({ where: { id: app.id } })).toBeNull();
+    expect(await prisma.candidate.findUnique({ where: { id: app.candidateId } })).toBeNull();
+    expect(deleteSpy).toHaveBeenCalledOnce();
+  });
+
+  it("xoa Application khong xoa file nguon dang duoc Gmail attachment tham chieu", async () => {
+    const recruiter = await createUser("shared-file@test.dev", "RECRUITER");
+    const job = await createJob(recruiter.id, "Data Engineer");
+    const app = await createApplicationWithResume({
+      jobId: job.id,
+      user: authCtx(recruiter),
+      source: "gmail",
+      candidate: { fullName: "Shared File" },
+      resume: validPdfResume("shared.pdf"),
+    });
+    const resume = await prisma.resumeFile.findUniqueOrThrow({
+      where: { applicationId: app.id },
+    });
+    const inbound = await prisma.inboundEmail.create({
+      data: {
+        recruiterId: recruiter.id,
+        mailboxAddress: "cv@example.com",
+        providerMessageId: "shared-file-message",
+        sender: "candidate@example.com",
+        receivedAt: new Date(),
+        matchStatus: "MATCHED",
+        processingStatus: "COMPLETED",
+        matchedJobId: job.id,
+      },
+    });
+    await prisma.emailAttachment.create({
+      data: {
+        inboundEmailId: inbound.id,
+        fileName: resume.fileName,
+        mimeType: resume.fileType,
+        fileSize: resume.fileSize,
+        storageKey: resume.storageKey,
+        status: "PROCESSED",
+        applicationId: app.id,
+      },
+    });
+    const deleteSpy = vi.spyOn(fileStorage, "delete").mockResolvedValue();
+
+    await deleteApplicationForUser(app.id, authCtx(recruiter));
+
+    expect(deleteSpy).not.toHaveBeenCalled();
+    const attachment = await prisma.emailAttachment.findFirstOrThrow({
+      where: { inboundEmailId: inbound.id },
+    });
+    expect(attachment.storageKey).toBe(resume.storageKey);
+    expect(attachment.applicationId).toBeNull();
   });
 
   it("P1.4: thieu resume bi tu choi va khong tao DB record", async () => {
@@ -138,6 +233,54 @@ describe("Application service", () => {
 
     const forAdmin = await listApplicationsForUser(authCtx(admin), ListApplicationsQuerySchema.parse({}));
     expect(forAdmin.total).toBe(2);
+  });
+
+  it("chi explicit detail view moi ghi nhan lan xem dau va lan xem gan nhat", async () => {
+    const recruiter = await createUser("viewer@test.dev", "RECRUITER");
+    const admin = await createUser("viewer-admin@test.dev", "ADMIN");
+    const job = await createJob(recruiter.id);
+    const candidate = await createCandidate("viewed-candidate@test.dev");
+    const app = await createApplication(job.id, candidate.id, "UPLOADED");
+
+    await getApplicationForUser(app.id, authCtx(recruiter));
+    await listApplicationsForUser(
+      authCtx(recruiter),
+      ListApplicationsQuerySchema.parse({}),
+    );
+    const afterReads = await prisma.application.findUniqueOrThrow({
+      where: { id: app.id },
+    });
+    expect(afterReads.firstViewedAt).toBeNull();
+    expect(afterReads.lastViewedAt).toBeNull();
+
+    const firstView = new Date("2026-08-17T01:00:00.000Z");
+    const secondView = new Date("2026-08-17T02:00:00.000Z");
+    await markApplicationViewedForUser(app.id, authCtx(recruiter), firstView);
+    await markApplicationViewedForUser(app.id, authCtx(admin), secondView);
+
+    const viewed = await prisma.application.findUniqueOrThrow({
+      where: { id: app.id },
+    });
+    expect(viewed.firstViewedAt).toEqual(firstView);
+    expect(viewed.firstViewedById).toBe(recruiter.id);
+    expect(viewed.lastViewedAt).toEqual(secondView);
+  });
+
+  it("khong cho recruiter ngoai scope ghi nhan xem ho so", async () => {
+    const owner = await createUser("view-owner@test.dev", "RECRUITER");
+    const outsider = await createUser("view-outsider@test.dev", "RECRUITER");
+    const job = await createJob(owner.id);
+    const candidate = await createCandidate("private-view@test.dev");
+    const app = await createApplication(job.id, candidate.id, "UPLOADED");
+
+    await expect(
+      markApplicationViewedForUser(app.id, authCtx(outsider)),
+    ).rejects.toThrow("APP_NOT_FOUND_OR_FORBIDDEN");
+    const unchanged = await prisma.application.findUniqueOrThrow({
+      where: { id: app.id },
+    });
+    expect(unchanged.firstViewedAt).toBeNull();
+    expect(unchanged.lastViewedAt).toBeNull();
   });
 
   it("P1.1: HR decision duy nhat qua createDecision - ghi HrDecision + status dong nhat; khong con path PATCH status rieng", async () => {

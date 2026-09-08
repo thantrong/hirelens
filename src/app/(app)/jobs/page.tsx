@@ -2,6 +2,7 @@ import { requireUser } from "@/lib/session";
 import { listJobs, parseJobsQuery } from "@/services/job.service";
 import { JobFilters } from "./job-filters";
 import { LinkButton } from "@/components/ui/link-button";
+import { JdImportDialog } from "./new/jd-import-dialog";
 import { EmptyState } from "@/components/ui/empty-state";
 import { JobStatusBadge, jobLevelLabel } from "@/components/status-badge";
 import {
@@ -30,16 +31,20 @@ export default async function JobsPage({
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold">Tin tuyển dụng</h1>
-          <p className="text-sm text-muted-foreground">
+          <p className="mb-1 text-xs font-semibold uppercase text-primary">Tuyển dụng</p>
+          <h1 className="text-2xl font-bold tracking-normal">Tin tuyển dụng</h1>
+          <p className="mt-1 text-sm text-muted-foreground">
             Quản lý các vị trí đang tuyển
           </p>
         </div>
-        <LinkButton href="/jobs/new">
-          <Plus className="size-4" /> Tạo tin tuyển dụng
-        </LinkButton>
+        <div className="flex items-center gap-2">
+          <JdImportDialog />
+          <LinkButton href="/jobs/new">
+            <Plus className="size-4" /> Tạo tin tuyển dụng
+          </LinkButton>
+        </div>
       </div>
 
       <JobFilters initialStatus={query.status ?? ""} initialSearch={query.search ?? ""} />
@@ -69,7 +74,7 @@ export default async function JobsPage({
           </TableHeader>
           <TableBody>
             {jobs.map((job) => (
-              <TableRow key={job.id}>
+              <TableRow key={job.id} className="transition-colors hover:bg-muted/40">
                 <TableCell>
                   <a
                     href={`/jobs/${job.id}`}
@@ -85,7 +90,15 @@ export default async function JobsPage({
                 <TableCell>
                   <JobStatusBadge status={job.status} />
                 </TableCell>
-                <TableCell>{job._count.applications}</TableCell>
+                <TableCell>
+                  <a
+                    href={`/applications?jobId=${job.id}`}
+                    className="tabular-nums underline-offset-2 hover:text-primary hover:underline"
+                    title="Xem hồ sơ của tin này"
+                  >
+                    {job._count.applications}
+                  </a>
+                </TableCell>
                 <TableCell className="text-muted-foreground">
                   {fmtDate(job.createdAt)}
                 </TableCell>

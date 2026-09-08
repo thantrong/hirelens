@@ -2,6 +2,8 @@
 
 Status: **SOURCE OF TRUTH for the Phase 3/4 boundary**
 
+Phase 4 provider implementation: `.docs/PHASE_4_DEEPSEEK_DESIGN.md`.
+
 ## 1. Business goal
 
 Khi HR tải CV lên, hệ thống phải:
@@ -67,8 +69,7 @@ Phase 4 chịu trách nhiệm:
 type ParseWarning =
   | "LAYOUT_ORDER_UNCERTAIN"
   | "TEXT_LAYER_LOW_QUALITY"
-  | "OCR_RECOMMENDED"
-  | "CANDIDATE_EMAIL_CONFLICT";
+  | "OCR_RECOMMENDED";
 
 type ResumeBlock = {
   id: string;       // stable within this parse

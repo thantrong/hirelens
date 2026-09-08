@@ -12,14 +12,8 @@ export interface CandidateInput {
   portfolioUrl?: string | null;
 }
 
-// Dedup Candidate theo email (ADR-006): neu co email -> reuse, khong co -> tao moi.
+// Moi CV/application giu Candidate snapshot rieng; contact trung lap duoc phep.
 export async function findOrCreateCandidate(input: CandidateInput) {
-  if (input.email) {
-    const existing = await prisma.candidate.findUnique({ where: { email: input.email } });
-    if (existing) {
-      return existing;
-    }
-  }
   return prisma.candidate.create({
     data: {
       fullName: input.fullName,
@@ -48,8 +42,6 @@ export const UpdateCandidateInputSchema = z.object({
 export type UpdateCandidateInput = z.infer<typeof UpdateCandidateInputSchema>;
 
 // Cap nhat Candidate cua mot Application (RBAC single-tenant).
-// Email unique: neu email moi thuoc candidate khac -> CANDIDATE_EMAIL_CONFLICT
-// (khong merge ngam, khong 500 - P1.3).
 export async function updateCandidateForApplication(
   appId: string,
   user: AuthContext,
@@ -66,16 +58,6 @@ export async function updateCandidateForApplication(
 
   const norm = (s?: string | null) => (s == null ? null : s.trim() || null);
   const email = norm(input.email);
-
-  if (email) {
-    const owner = await prisma.candidate.findUnique({
-      where: { email },
-      select: { id: true },
-    });
-    if (owner && owner.id !== app.candidateId) {
-      throw new Error("CANDIDATE_EMAIL_CONFLICT");
-    }
-  }
 
   return prisma.candidate.update({
     where: { id: app.candidateId },

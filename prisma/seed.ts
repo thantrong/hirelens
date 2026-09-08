@@ -6,6 +6,11 @@
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "../src/generated/prisma/client";
 import { hash } from "bcryptjs";
+import {
+  DEFAULT_EMAIL_TEMPLATES,
+  type EmailTemplateDef,
+} from "../src/domain/outbound-email";
+import type { EmailTemplateType } from "../src/domain/enums";
 
 const adapter = new PrismaPg({ connectionString: process.env.DATABASE_URL });
 const prisma = new PrismaClient({ adapter });
@@ -83,6 +88,26 @@ async function main() {
   console.log(
     "(Khong seed app/CV - chi dung CV that tu upload cua HR; seed chi cau hinh users + jobs)",
   );
+
+  // Phase 5.5: email templates (deterministic code seed, idempotent upsert).
+  const templateDefs = Object.entries(DEFAULT_EMAIL_TEMPLATES) as Array<
+    [EmailTemplateType, EmailTemplateDef]
+  >;
+  for (const [type, def] of templateDefs) {
+    const template = await prisma.emailTemplate.upsert({
+      where: { type_version: { type, version: def.version } },
+      update: { name: def.name, active: true },
+      create: {
+        type,
+        name: def.name,
+        version: def.version,
+        subjectTemplate: def.subjectTemplate,
+        bodyTemplate: def.bodyTemplate,
+        active: true,
+      },
+    });
+    console.log(`Email template ready: ${template.type} v${template.version}`);
+  }
 }
 
 main()

@@ -3,6 +3,8 @@
 import { prisma } from "@/lib/prisma";
 import { hash } from "bcryptjs";
 import type { AuthContext } from "@/services/job.service";
+import { invalidateSystemSettingsCache } from "@/services/system-settings.service";
+import { resetOutboundProviderCacheForTests } from "@/infrastructure/outbound";
 
 export async function createUser(email: string, role: "ADMIN" | "RECRUITER") {
   const passwordHash = await hash("password123", 10);
@@ -78,6 +80,13 @@ export async function createAiEvaluation(applicationId: string, score = 80, reco
 }
 
 export async function resetDb() {
+  await prisma.queueJob.deleteMany();
+  await prisma.outboundEmail.deleteMany();
+  await prisma.recruiterEmailTemplate.deleteMany();
+  await prisma.recruiterEmailSettings.deleteMany();
+  await prisma.emailTemplate.deleteMany();
+  await prisma.emailAttachment.deleteMany();
+  await prisma.inboundEmail.deleteMany();
   await prisma.hrDecision.deleteMany();
   await prisma.recruiterNote.deleteMany();
   await prisma.aiEvaluation.deleteMany();
@@ -85,5 +94,9 @@ export async function resetDb() {
   await prisma.application.deleteMany();
   await prisma.candidate.deleteMany();
   await prisma.job.deleteMany();
+  await prisma.systemSetting.deleteMany();
   await prisma.user.deleteMany();
+  // Invalidate in-memory caches so DB-first resolution sees the clean state.
+  invalidateSystemSettingsCache();
+  resetOutboundProviderCacheForTests();
 }

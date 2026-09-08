@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { z } from "zod";
-import { JobLevelSchema, JobStatusSchema } from "@/domain/enums";
+import { JobLevelSchema, JobStatusSchema, WorkTypeSchema } from "@/domain/enums";
 import { Prisma } from "@/generated/prisma/client";
 
 export interface AuthContext {
@@ -8,18 +8,36 @@ export interface AuthContext {
   role: string;
 }
 
-export const CreateJobInputSchema = z.object({
+// Base chung KHONG default: UpdateJobInputSchema phai thua ke ban nay thay vi
+// ban co default, neu khong moi lan PATCH khong gui level deu bi Zod don ve
+// MIDDLE (default ap dung ca khi key vang mat).
+const JobBaseInputSchema = z.object({
   title: z.string().min(1, "title bat buoc"),
   department: z.string().optional(),
-  level: JobLevelSchema.default("MIDDLE"),
+  level: JobLevelSchema,
   description: z.string().optional(),
+  // Phase 6 - JD chi tiet (tham khao cau truc JD itviec):
+  responsibilities: z.string().max(10000).optional(),
+  requirements: z.string().max(10000).optional(),
+  benefits: z.string().max(10000).optional(),
+  location: z.string().max(300).optional(),
+  workType: WorkTypeSchema.optional(),
+  salaryMin: z.number().int().min(0).max(1000).nullable().optional(), // trieu VND/thang
+  salaryMax: z.number().int().min(0).max(1000).nullable().optional(),
+  applicationDeadline: z.coerce.date().nullable().optional(),
   requiredSkills: z.array(z.string()).optional(),
   niceToHaveSkills: z.array(z.string()).optional(),
   minYearsExperience: z.number().int().min(0).optional(),
 });
+
+// Create duoc phep bo qua level -> mac dinh MIDDLE. Update KHONG bao gio
+// gan ngam: thieu level = giu nguyen gia tri hien co trong DB.
+export const CreateJobInputSchema = JobBaseInputSchema.extend({
+  level: JobLevelSchema.default("MIDDLE"),
+});
 export type CreateJobInput = z.infer<typeof CreateJobInputSchema>;
 
-export const UpdateJobInputSchema = CreateJobInputSchema.partial().extend({
+export const UpdateJobInputSchema = JobBaseInputSchema.partial().extend({
   status: JobStatusSchema.optional(),
 });
 export type UpdateJobInput = z.infer<typeof UpdateJobInputSchema>;
@@ -75,6 +93,14 @@ export async function createJob(input: CreateJobInput, userId: string) {
       department: data.department ?? null,
       level: data.level,
       description: data.description ?? null,
+      responsibilities: data.responsibilities ?? null,
+      requirements: data.requirements ?? null,
+      benefits: data.benefits ?? null,
+      location: data.location ?? null,
+      workType: data.workType ?? "AT_OFFICE",
+      salaryMin: data.salaryMin ?? null,
+      salaryMax: data.salaryMax ?? null,
+      applicationDeadline: data.applicationDeadline ?? null,
       requiredSkills: data.requiredSkills ? JSON.parse(JSON.stringify(data.requiredSkills)) : undefined,
       niceToHaveSkills: data.niceToHaveSkills ? JSON.parse(JSON.stringify(data.niceToHaveSkills)) : undefined,
       minYearsExperience: data.minYearsExperience ?? 0,
@@ -98,6 +124,14 @@ export async function updateJobForUser(
       ...(data.department !== undefined && { department: data.department }),
       ...(data.level !== undefined && { level: data.level }),
       ...(data.description !== undefined && { description: data.description }),
+      ...(data.responsibilities !== undefined && { responsibilities: data.responsibilities }),
+      ...(data.requirements !== undefined && { requirements: data.requirements }),
+      ...(data.benefits !== undefined && { benefits: data.benefits }),
+      ...(data.location !== undefined && { location: data.location }),
+      ...(data.workType !== undefined && { workType: data.workType }),
+      ...(data.salaryMin !== undefined && { salaryMin: data.salaryMin }),
+      ...(data.salaryMax !== undefined && { salaryMax: data.salaryMax }),
+      ...(data.applicationDeadline !== undefined && { applicationDeadline: data.applicationDeadline }),
       ...(data.requiredSkills !== undefined && {
         requiredSkills: JSON.parse(JSON.stringify(data.requiredSkills)),
       }),

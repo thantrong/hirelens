@@ -15,7 +15,8 @@ Core entities:
 
 Entity quan trong nhat la `Application`.
 
-`Application` dai dien cho viec mot `Candidate` ung tuyen vao mot `Job` cu the.
+`Application` dai dien cho mot CV ung tuyen vao mot Job cu the. Trong MVP, moi
+Application tao mot Candidate snapshot rieng de giu dung thong tin cua CV do.
 
 Khong luu score truc tiep trong `Candidate`, vi mot ung vien co the phu hop voi Job A nhung khong phu hop voi Job B.
 
@@ -25,7 +26,7 @@ Quan he chinh:
 
 - Mot User tao nhieu Job.
 - Mot Job co nhieu Application.
-- Mot Candidate co nhieu Application.
+- Moi Candidate snapshot thuoc mot Application trong luong upload MVP.
 - Mot Application thuoc ve mot Job.
 - Mot Application thuoc ve mot Candidate.
 - Mot Application co mot ResumeFile.
@@ -81,6 +82,9 @@ Fields:
 - portfolioUrl
 - createdAt
 - updatedAt
+
+`email` va `phone` khong unique. Mot nguoi co the nop nhieu CV voi noi dung khac
+nhau; he thong khong tu dong merge Candidate chi dua tren thong tin lien he.
 
 ### Application
 
@@ -305,4 +309,3 @@ Co the de phase sau:
 3. Khong luu ket qua AI chi bang plain text.
 4. Khong xay full ATS qua som.
 5. Khong de AI tu dong ra quyet dinh cuoi cung thay HR.
-

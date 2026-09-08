@@ -14,9 +14,9 @@ export function Pagination({
   if (totalPages <= 1) return null;
 
   const linkCls =
-    "inline-flex h-8 items-center gap-1 rounded-md border border-border bg-card px-3 text-xs font-medium text-foreground hover:bg-muted";
+    "inline-flex h-11 items-center gap-1 rounded-md border border-border bg-card px-3 text-xs font-medium text-foreground transition-colors hover:bg-muted sm:h-9";
   const disabledCls =
-    "inline-flex h-8 items-center gap-1 rounded-md border border-border px-3 text-xs font-medium text-muted-foreground/50";
+    "inline-flex h-11 items-center gap-1 rounded-md border border-border px-3 text-xs font-medium text-muted-foreground/60 sm:h-9";
 
   return (
     <div className="flex items-center justify-between border-t border-border px-4 py-3">

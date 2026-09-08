@@ -4,7 +4,11 @@ import { getAuthContext } from "@/lib/session";
 import { getApplicationForUser } from "@/services/application.service";
 import { fileStorage } from "@/infrastructure/storage/file-storage";
 import { getPdfInfo } from "@/infrastructure/parsing/resume-parser";
-import { buildContentDisposition, buildInlineDisposition } from "@/services/resume.service";
+import {
+  buildContentDisposition,
+  buildInlineDisposition,
+  isImageResumeType,
+} from "@/services/resume.service";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -29,6 +33,11 @@ export async function GET(req: Request, { params }: Ctx) {
     const { buffer, mimeType } = await fileStorage.read(app.resumeFile.storageKey);
 
     if (info) {
+      // Phase 5.6: anh khong co trang PDF - tra kich thuoc gan A4 de iframe
+      // preview on dinh (trinh duyet tu hien anh voi Content-Type dung).
+      if (isImageResumeType(app.resumeFile.fileType)) {
+        return NextResponse.json({ pageCount: 1, pageWidth: 794, pageHeight: 1123 });
+      }
       const pdfInfo = await getPdfInfo(buffer);
       return NextResponse.json(pdfInfo);
     }

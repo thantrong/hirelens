@@ -8,10 +8,15 @@
 import { prisma } from "@/lib/prisma";
 import { fileStorage } from "@/infrastructure/storage/file-storage";
 import {
+  MIME_PDF,
   parseResumeBuffer,
   PARSER_VERSION,
   ResumeParseError,
 } from "@/infrastructure/parsing/resume-parser";
+import type { ParsedResumeDocument } from "@/domain/resume-layout";
+import { getAiProvider } from "@/infrastructure/ai";
+import { AiProviderError } from "@/infrastructure/ai/ai-provider";
+import { isImageResumeType } from "@/services/resume.service";
 import {
   cleanParsedText,
   extractCandidateInfo,
@@ -27,6 +32,7 @@ import { canTransition } from "@/domain/transitions";
 import type { AuthContext } from "@/services/job.service";
 
 const PARSE_ALLOWED_STATUSES = new Set(["UPLOADED", "PARSED"]);
+const FORCE_PARSE_ALLOWED_STATUSES = new Set(["UPLOADED", "PARSED", "SCREENED"]);
 
 export type ParseResult =
   | { ok: true; charCount: number; warnings: string[]; extracted: CandidateExtraction }
@@ -42,14 +48,68 @@ async function markFailed(
   });
 }
 
-async function doParse(applicationId: string): Promise<ParseResult> {
+// Phase 5.6: "OCR" bang AI vision cho CV anh / PDF scan. Goi provider
+// transcribeDocument; loi duoc map thanh thong bao tieng Viet than thien.
+function transcribeMessage(code: string): string {
+  switch (code) {
+    case "AI_VISION_UNSUPPORTED":
+      return "Nhà cung cấp AI hiện tại không hỗ trợ đọc CV ảnh. Vui lòng dùng CV PDF/DOCX hoặc nhờ quản trị viên chuyển sang Google Gemini trong trang Cấu hình.";
+    case "AI_PROVIDER_UNAVAILABLE":
+      return "Đọc CV ảnh cần cấu hình AI. Quản trị viên vui lòng thêm khóa API AI trong trang Cấu hình.";
+    case "AI_RATE_LIMITED":
+      return "Dịch vụ AI đang quá tải. Vui lòng thử lại sau ít phút.";
+    case "AI_PROVIDER_TIMEOUT":
+      return "Đọc CV mất quá nhiều thời gian. Vui lòng thử lại.";
+    case "AI_INPUT_TOO_LARGE":
+      return "File CV quá lớn để đọc bằng AI. Vui lòng giảm dung lượng file.";
+    default:
+      return "Không thể đọc CV. Vui lòng kiểm tra file và thử lại.";
+  }
+}
+
+type TranscribeResult =
+  | { ok: true; text: string }
+  | { ok: false; error: string; message: string };
+
+async function transcribeResume(
+  buffer: Buffer,
+  mimeType: string,
+  fileName: string,
+): Promise<TranscribeResult> {
+  let provider;
+  try {
+    provider = await getAiProvider();
+  } catch (e) {
+    const code = e instanceof AiProviderError ? e.code : "AI_PROVIDER_UNAVAILABLE";
+    return { ok: false, error: code, message: transcribeMessage(code) };
+  }
+  try {
+    const text = await provider.transcribeDocument({
+      mimeType,
+      dataBase64: buffer.toString("base64"),
+      fileName,
+    });
+    return { ok: true, text: cleanParsedText(text) };
+  } catch (e) {
+    const code = e instanceof AiProviderError ? e.code : "AI_PROVIDER_UNAVAILABLE";
+    return { ok: false, error: code, message: transcribeMessage(code) };
+  }
+}
+
+async function doParse(
+  applicationId: string,
+  force = false,
+): Promise<ParseResult> {
   const app = await prisma.application.findUnique({
     where: { id: applicationId },
     include: { resumeFile: true, candidate: true },
   });
   if (!app) throw new Error("APP_NOT_FOUND");
   if (!app.resumeFile) throw new Error("RESUME_NOT_FOUND");
-  if (!PARSE_ALLOWED_STATUSES.has(app.status)) {
+  const allowedStatuses = force
+    ? FORCE_PARSE_ALLOWED_STATUSES
+    : PARSE_ALLOWED_STATUSES;
+  if (!allowedStatuses.has(app.status)) {
     throw new Error("PARSE_NOT_ALLOWED");
   }
   const resumeFile = app.resumeFile;
@@ -66,40 +126,81 @@ async function doParse(applicationId: string): Promise<ParseResult> {
     return { ok: false, error: "RESUME_FILE_MISSING", message: "Không tìm thấy file CV trên hệ thống." };
   }
 
-  // 2. Parse PDF/DOCX -> ParsedResumeDocument (layout-aware, P1.1)
-  let parsedDoc: Awaited<ReturnType<typeof parseResumeBuffer>>;
-  try {
-    parsedDoc = await parseResumeBuffer(file.buffer, resumeFile.fileType);
-  } catch (e) {
-    // Chi message nghiep vu (ResumeParseError) duoc hien len UI.
-    // Loi internal (pdfjs/mammoth/Prisma/fs) -> message generic + log chi tiet
-    // o server. Khong log buffer, parsed text, email, phone hoac noi dung CV.
-    const isBusiness = e instanceof ResumeParseError;
-    const message = isBusiness
-      ? e.message
-      : "Không thể phân tích CV. Vui lòng kiểm tra lại file.";
-    if (!isBusiness) {
-      console.error(
-        `[parse] resumeFile=${resumeFile.id} UNEXPECTED parse error:`,
-        e instanceof Error ? e.message : e,
-      );
+  // 2. Parse PDF/DOCX -> ParsedResumeDocument (layout-aware, P1.1).
+  //    Phase 5.6: CV anh / PDF scan (khong co text layer) -> AI transcription.
+  let parsedDoc: ParsedResumeDocument;
+  let transcribed = false; // true = text den tu AI vision, khong phai text layer
+
+  if (isImageResumeType(resumeFile.fileType)) {
+    // CV anh: khong co text layer, chuyen thang sang AI transcription.
+    const result = await transcribeResume(
+      file.buffer,
+      resumeFile.fileType,
+      resumeFile.fileName,
+    );
+    if (!result.ok) {
+      await markFailed(resumeFile.id, result.message);
+      return { ok: false, error: result.error, message: result.message };
     }
-    await markFailed(resumeFile.id, message);
-    return { ok: false, error: "PARSE_FAILED", message };
+    if (result.text.length === 0) {
+      const message =
+        "Không đọc được nội dung CV ảnh. Vui lòng kiểm tra chất lượng ảnh và thử lại.";
+      await markFailed(resumeFile.id, message);
+      return { ok: false, error: "PARSE_EMPTY", message };
+    }
+    parsedDoc = {
+      blocks: [],
+      rawText: result.text,
+      orderedText: result.text,
+      pageWidth: 0,
+      pageHeight: 0,
+    };
+    transcribed = true;
+  } else {
+    try {
+      parsedDoc = await parseResumeBuffer(file.buffer, resumeFile.fileType);
+    } catch (e) {
+      // Chi message nghiep vu (ResumeParseError) duoc hien len UI.
+      // Loi internal (pdfjs/mammoth/Prisma/fs) -> message generic + log chi tiet
+      // o server. Khong log buffer, parsed text, email, phone hoac noi dung CV.
+      const isBusiness = e instanceof ResumeParseError;
+      const message = isBusiness
+        ? e.message
+        : "Không thể phân tích CV. Vui lòng kiểm tra lại file.";
+      if (!isBusiness) {
+        console.error(
+          `[parse] resumeFile=${resumeFile.id} UNEXPECTED parse error:`,
+          e instanceof Error ? e.message : e,
+        );
+      }
+      await markFailed(resumeFile.id, message);
+      return { ok: false, error: "PARSE_FAILED", message };
+    }
+
+    // PDF scan: text layer rong -> thu AI transcription truoc khi bao loi.
+    if (
+      cleanParsedText(parsedDoc.orderedText).length === 0 &&
+      resumeFile.fileType === MIME_PDF
+    ) {
+      const result = await transcribeResume(file.buffer, MIME_PDF, resumeFile.fileName);
+      if (result.ok && result.text.length > 0) {
+        parsedDoc = { ...parsedDoc, rawText: result.text, orderedText: result.text };
+        transcribed = true;
+      }
+    }
   }
 
   const text = cleanParsedText(parsedDoc.orderedText);
   if (text.length === 0) {
     const message =
-      "CV không có lớp văn bản. Vui lòng tải lên PDF có text hoặc DOCX.";
+      "CV không có lớp văn bản và không đọc được bằng AI. Vui lòng tải lên PDF có text hoặc DOCX.";
     await markFailed(resumeFile.id, message);
     return { ok: false, error: "PARSE_EMPTY", message };
   }
 
   // 3. Extraction co confidence. Chi HIGH duoc persist; chi dien field con
   // thieu/placeholder, KHONG ghi de du lieu HR nhap / da confirmed.
-  // Email la unique (dedup theo email) -> neu trich ra email da thuoc candidate
-  // khac, bo qua + tra warning CANDIDATE_EMAIL_CONFLICT (khong claim, khong merge).
+  // Contact trung lap duoc phep; moi Application co Candidate snapshot rieng.
   const extracted = extractCandidateInfo(text, parsedDoc.blocks, parsedDoc.pageWidth);
   // Phase 3 output contract (PHASE_3_TO_4_DESIGN.md): layout artifact + warnings.
   // KHONG tu tach section (profile/skills/...) - do la trach nhiem cua Phase 4 (AI).
@@ -138,15 +239,7 @@ async function doParse(applicationId: string): Promise<ParseResult> {
     candUpdate.fullName = fullNameExtraction.value;
   }
   if (!app.candidate.email && extracted.email?.confidence === "HIGH") {
-    const owner = await prisma.candidate.findUnique({
-      where: { email: extracted.email.value },
-      select: { id: true },
-    });
-    if (!owner || owner.id === app.candidate.id) {
-      candUpdate.email = extracted.email.value;
-    } else {
-      warnings.push("CANDIDATE_EMAIL_CONFLICT");
-    }
+    candUpdate.email = extracted.email.value;
   }
   if (!app.candidate.phone && extracted.phone?.confidence === "HIGH") {
     candUpdate.phone = extracted.phone.value;
@@ -164,9 +257,15 @@ async function doParse(applicationId: string): Promise<ParseResult> {
     candUpdate.portfolioUrl = extracted.portfolioUrl.value;
   }
 
-  // HIGH-3: text layer ngheo nhung khong rong -> van parse thanh cong nhung
-  // canh bao de xem xet OCR fallback (khong tu chay OCR o MVP).
-  if (text.length < 40) {
+  // Phase 5.6: danh dau CV duoc doc bang AI vision (anh / PDF scan) de UI hien
+  // badge "Đọc bằng AI" va HR biet nen kiem tra lai noi dung.
+  if (transcribed) {
+    if (!warnings.includes("AI_TRANSCRIBED")) warnings.push("AI_TRANSCRIBED");
+  }
+
+  // HIGH-3: text layer ngheo nhung khong rong -> van parse thanh cong nhung canh
+  // bao. Khong ap dung cho CV da AI-transcribe (text do AI sinh, khong phai text layer).
+  if (!transcribed && text.length < 40) {
     if (!warnings.includes("TEXT_LAYER_LOW_QUALITY")) warnings.push("TEXT_LAYER_LOW_QUALITY");
     if (!warnings.includes("OCR_RECOMMENDED")) warnings.push("OCR_RECOMMENDED");
   }
@@ -222,8 +321,24 @@ async function doParse(applicationId: string): Promise<ParseResult> {
           });
         }
       }
-      // Chi transition UPLOADED -> PARSED. Re-parse tren PARSED giu nguyen status.
-      if (app.status === "UPLOADED" && canTransition(app.status, "PARSED", "system")) {
+      if (force) {
+        // Parse artifact moi lam cac diem AI cu khong con la snapshot hien tai.
+        await tx.aiEvaluation.updateMany({
+          where: { applicationId, isCurrent: true },
+          data: { isCurrent: false },
+        });
+        await tx.application.update({
+          where: { id: applicationId },
+          data: {
+            currentScore: null,
+            currentRecommendation: "UNKNOWN",
+            ...(app.status === "SCREENED" ? { status: "PARSED" as const } : {}),
+          },
+        });
+      } else if (
+        app.status === "UPLOADED" &&
+        canTransition(app.status, "PARSED", "system")
+      ) {
         await tx.application.update({
           where: { id: applicationId },
           data: { status: "PARSED" },
@@ -257,6 +372,7 @@ export async function parseResumeInternal(applicationId: string): Promise<ParseR
 export async function parseResume(
   applicationId: string,
   user: AuthContext,
+  opts: { force?: boolean } = {},
 ): Promise<ParseResult> {
   const app = await prisma.application.findUnique({
     where: { id: applicationId },
@@ -266,5 +382,5 @@ export async function parseResume(
   if (user.role !== "ADMIN" && app.job.createdById !== user.id) {
     throw new Error("APP_NOT_FOUND_OR_FORBIDDEN");
   }
-  return doParse(applicationId);
+  return doParse(applicationId, opts.force ?? false);
 }

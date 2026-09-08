@@ -30,6 +30,12 @@ enum JobLevel {
   SENIOR
 }
 
+enum WorkType {
+  AT_OFFICE
+  HYBRID
+  REMOTE
+}
+
 enum JobStatus {
   OPEN
   CLOSED
@@ -75,6 +81,66 @@ enum AiEvaluationStatus {
   FAILED
 }
 
+// Durable background job queue (Phase 5.2). Type mirror: src/domain/enums.ts.
+// Add new job types here; a handler is only required for types the runner drains.
+enum QueueJobType {
+  PARSE_RESUME
+  EVALUATE_APPLICATION
+  PROCESS_INBOUND_EMAIL
+  SEND_OUTBOUND_EMAIL
+}
+
+// status la trang thai cua job queue, KHONG phai Application pipeline status
+// (non-negotiable: no duplicate global pipeline enum).
+enum QueueJobStatus {
+  PENDING
+  RUNNING
+  SUCCEEDED
+  FAILED
+}
+
+enum InboundEmailProvider {
+  GMAIL
+}
+
+enum InboundMatchStatus {
+  UNMATCHED
+  MATCHED
+  AMBIGUOUS
+}
+
+enum InboundProcessingStatus {
+  UNMATCHED
+  QUEUED
+  PROCESSING
+  COMPLETED
+  FAILED
+}
+
+enum EmailAttachmentStatus {
+  VALID
+  IGNORED
+  FAILED
+  PROCESSED
+}
+
+// Recruiter email templates (Phase 5.5). Type mirror: src/domain/enums.ts.
+// subject/body giu placeholder ({{candidate_name}}, {{job_title}}, ...) duoc
+// render deterministic tai preview/confirm (src/domain/outbound-email.ts).
+enum EmailTemplateType {
+  INTERVIEW_INVITATION
+  REJECTION_THANK_YOU
+}
+
+// OutboundEmail.status la trang thai delivery/audit cua chinh email, KHONG
+// phai Application pipeline status (non-negotiable: no duplicate pipeline enum).
+enum OutboundEmailStatus {
+  QUEUED
+  SENDING
+  SENT
+  FAILED
+}
+
 // ============================================================
 // Models
 // ============================================================
@@ -88,28 +154,65 @@ model User {
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
-  jobs          Job[]
-  uploadedFiles ResumeFile[]
-  notes         RecruiterNote[]
-  decisions     HrDecision[]
+  jobs                    Job[]
+  uploadedFiles           ResumeFile[]
+  notes                   RecruiterNote[]
+  decisions               HrDecision[]
+  firstViewedApplications Application[]   @relation("ApplicationFirstViewedBy")
+  inboundEmails           InboundEmail[]
+  outboundEmails          OutboundEmail[] @relation("OutboundEmailConfirmedBy")
+  emailSettings           RecruiterEmailSettings?
+  emailTemplates          RecruiterEmailTemplate[]
+  systemSettingsUpdates   SystemSetting[]
+  interviewSchedules      InterviewSchedule[]
+}
+
+// Lich phong van: 1 ho so co nhieu nhat 1 lich hien hanh (unique applicationId).
+// Reminder gui dung 1 lan (reminderSentAt lam co idempotent cho sweep).
+model InterviewSchedule {
+  id             String    @id @default(cuid())
+  applicationId  String    @unique
+  scheduledAt    DateTime
+  durationMin    Int       @default(60)
+  location       String? // link hop truc tuyen hoac dia chi
+  notes          String?   @db.Text
+  status         String    @default("SCHEDULED") // SCHEDULED | CANCELLED | DONE
+  reminderSentAt DateTime?
+  createdById    String
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  application Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  createdBy   User        @relation(fields: [createdById], references: [id])
+
+  @@index([status, scheduledAt])
 }
 
 model Job {
-  id                 String   @id @default(cuid())
-  title              String
-  department         String?
-  level              JobLevel @default(MIDDLE)
-  description        String?
-  requiredSkills     Json?
-  niceToHaveSkills   Json?
-  minYearsExperience Int      @default(0)
-  status             JobStatus @default(OPEN)
-  createdById        String
-  createdAt          DateTime @default(now())
-  updatedAt          DateTime @updatedAt
+  id                  String    @id @default(cuid())
+  title               String
+  department          String?
+  level               JobLevel  @default(MIDDLE)
+  description         String?
+  responsibilities    String?   @db.Text // Trach nhiem cu the (gach dau dong)
+  requirements        String?   @db.Text // Yeu cau ung vien
+  benefits            String?   @db.Text // Quyen loi / ly do gia nhap
+  location            String? // dia chi / khu vuc lam viec
+  workType            WorkType  @default(AT_OFFICE)
+  salaryMin           Int? // trieu VND/thang; null = thoa thuan
+  salaryMax           Int?
+  applicationDeadline DateTime?
+  requiredSkills      Json?
+  niceToHaveSkills    Json?
+  minYearsExperience  Int       @default(0)
+  status              JobStatus @default(OPEN)
+  createdById         String
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
 
-  createdBy    User          @relation(fields: [createdById], references: [id], onDelete: Restrict)
-  applications Application[]
+  createdBy     User           @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  applications  Application[]
+  inboundEmails InboundEmail[]
 
   @@index([createdById])
   @@index([status])
@@ -119,7 +222,7 @@ model Job {
 model Candidate {
   id           String   @id @default(cuid())
   fullName     String
-  email        String?  @unique // nullable -> Postgres cho phep nhieu NULL (dedup theo email khi co)
+  email        String?
   phone        String?
   location     String?
   linkedinUrl  String?
@@ -129,31 +232,42 @@ model Candidate {
   updatedAt    DateTime @updatedAt
 
   applications Application[]
+
+  @@index([email])
 }
 
 // Application la entity trung tam.
 model Application {
-  id                    String               @id @default(cuid())
+  id                    String            @id @default(cuid())
   jobId                 String
   candidateId           String
-  status                ApplicationStatus    @default(UPLOADED)
+  status                ApplicationStatus @default(UPLOADED)
   source                String?
   currentScore          Int? // snapshot cua AiEvaluation current (writer duy nhat: EvaluationService)
-  currentRecommendation FitRecommendation    @default(UNKNOWN)
-  createdAt             DateTime             @default(now())
-  updatedAt             DateTime             @updatedAt
+  currentRecommendation FitRecommendation @default(UNKNOWN)
+  firstViewedAt         DateTime?
+  lastViewedAt          DateTime?
+  firstViewedById       String?
+  createdAt             DateTime          @default(now())
+  updatedAt             DateTime          @updatedAt
 
-  job         Job             @relation(fields: [jobId], references: [id], onDelete: Cascade)
-  candidate   Candidate       @relation(fields: [candidateId], references: [id], onDelete: Restrict)
-  resumeFile  ResumeFile?
-  evaluations AiEvaluation[]
-  decisions   HrDecision[]
-  notes       RecruiterNote[]
+  job               Job              @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  candidate         Candidate        @relation(fields: [candidateId], references: [id], onDelete: Restrict)
+  firstViewedBy     User?            @relation("ApplicationFirstViewedBy", fields: [firstViewedById], references: [id], onDelete: SetNull)
+  resumeFile        ResumeFile?
+  evaluations       AiEvaluation[]
+  decisions         HrDecision[]
+  notes             RecruiterNote[]
+  inboundAttachment EmailAttachment?
+  outboundEmails    OutboundEmail[]
+  interviewSchedule InterviewSchedule?
 
   @@index([jobId, status])
+  @@index([jobId, firstViewedAt])
   @@index([jobId, currentScore(sort: Desc)])
   @@index([jobId, currentRecommendation])
   @@index([candidateId])
+  @@index([firstViewedById])
 }
 
 model ResumeFile {
@@ -164,8 +278,8 @@ model ResumeFile {
   fileType      String
   fileSize      Int
   parsedText    String?
-  parseWarnings Json?          // P2.2: warnings parse persist (refresh/reopen khong mat)
-  parseArtifact Json?          // Phase 3 output contract: ResumeParseArtifact (PHASE_3_TO_4_DESIGN.md Sec 3)
+  parseWarnings Json? // P2.2: warnings parse persist (refresh/reopen khong mat)
+  parseArtifact Json? // Phase 3 output contract: ResumeParseArtifact (PHASE_3_TO_4_DESIGN.md Sec 3)
   parseStatus   ParseStatus @default(PENDING)
   parseError    String?
   uploadedById  String
@@ -178,11 +292,11 @@ model ResumeFile {
 
 // History append-only cua AI. Snapshot hien tai nam tren Application.
 model AiEvaluation {
-  id                 String              @id @default(cuid())
+  id                 String             @id @default(cuid())
   applicationId      String
   model              String?
-  status             AiEvaluationStatus  @default(PENDING)
-  isCurrent          Boolean             @default(false)
+  status             AiEvaluationStatus @default(PENDING)
+  isCurrent          Boolean            @default(false)
   errorMessage       String?
   promptVersion      String?
   schemaVersion      String?
@@ -198,25 +312,31 @@ model AiEvaluation {
   interviewQuestions Json?
   reasoning          String?
   rawResultJson      Json?
-  createdAt          DateTime            @default(now())
+  provider           String?
+  resumeFacts        Json?
+  candidatePatches   Json?
+  criteria           Json?
+  warnings           Json?
+  completedAt        DateTime?
+  createdAt          DateTime           @default(now())
 
-  application Application    @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  application Application  @relation(fields: [applicationId], references: [id], onDelete: Cascade)
   decisions   HrDecision[]
 
   @@index([applicationId, isCurrent])
-  @@unique([applicationId, promptVersion, inputHash])
+  @@index([applicationId, promptVersion, inputHash]) // idempotency do service kiem soat; force rerun can nhieu row cung hash
 }
 
 model HrDecision {
-  id              String         @id @default(cuid())
-  applicationId   String
-  aiEvaluationId  String? // nullable: HR co the quyet dinh khi chua co AI
-  decision        HrDecisionType
-  reason          String?
-  aiWasHelpful    Boolean?
+  id               String         @id @default(cuid())
+  applicationId    String
+  aiEvaluationId   String? // nullable: HR co the quyet dinh khi chua co AI
+  decision         HrDecisionType
+  reason           String?
+  aiWasHelpful     Boolean?
   aiAccuracyRating Int?
-  decidedById     String
-  createdAt       DateTime       @default(now())
+  decidedById      String
+  createdAt        DateTime       @default(now())
 
   application  Application   @relation(fields: [applicationId], references: [id], onDelete: Cascade)
   aiEvaluation AiEvaluation? @relation(fields: [aiEvaluationId], references: [id], onDelete: SetNull)
@@ -235,4 +355,183 @@ model RecruiterNote {
 
   application Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
   author      User        @relation(fields: [authorId], references: [id], onDelete: Restrict)
+}
+
+// Durable processing queue (Phase 5.2). Workers claim jobs atomically; process
+// termination leaves recoverable PENDING work. idempotencyKey dedups enqueue of
+// the same logical task. Payload typed per QueueJobType in src/domain/jobs.ts.
+model QueueJob {
+  id             String         @id @default(cuid())
+  type           QueueJobType
+  status         QueueJobStatus @default(PENDING)
+  payload        Json? // per-type contract: src/domain/jobs.ts (JSONB trong PG)
+  idempotencyKey String         @unique
+  attempts       Int            @default(0)
+  maxAttempts    Int            @default(3)
+  nextRunAt      DateTime       @default(now())
+  lockedAt       DateTime?
+  lockedBy       String?
+  completedAt    DateTime?
+  lastError      String?
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  @@index([status, nextRunAt]) // claim runnable jobs efficiently
+  @@index([type, status])
+  @@index([createdAt])
+}
+
+// Gmail inbox intake metadata. OAuth credentials are never persisted here;
+// only the owning recruiter/mailbox and provider identifiers are stored.
+model InboundEmail {
+  id                String                  @id @default(cuid())
+  recruiterId       String
+  mailboxAddress    String
+  provider          InboundEmailProvider    @default(GMAIL)
+  providerMessageId String
+  sender            String
+  recipients        String[]                @default([])
+  subject           String?
+  receivedAt        DateTime
+  matchStatus       InboundMatchStatus      @default(UNMATCHED)
+  processingStatus  InboundProcessingStatus @default(UNMATCHED)
+  matchedJobId      String?
+  matchMethod       String?
+  errorMessage      String?
+  createdAt         DateTime                @default(now())
+  updatedAt         DateTime                @updatedAt
+
+  recruiter   User              @relation(fields: [recruiterId], references: [id], onDelete: Restrict)
+  matchedJob  Job?              @relation(fields: [matchedJobId], references: [id], onDelete: SetNull)
+  attachments EmailAttachment[]
+
+  @@unique([provider, mailboxAddress, providerMessageId])
+  @@index([recruiterId, processingStatus, receivedAt(sort: Desc)])
+  @@index([matchedJobId, processingStatus])
+  @@index([matchStatus, receivedAt(sort: Desc)])
+}
+
+model EmailAttachment {
+  id                   String                @id @default(cuid())
+  inboundEmailId       String
+  providerAttachmentId String?
+  fileName             String
+  mimeType             String
+  fileSize             Int
+  sha256               String?
+  storageKey           String?
+  status               EmailAttachmentStatus
+  reason               String?
+  applicationId        String?               @unique
+  createdAt            DateTime              @default(now())
+  updatedAt            DateTime              @updatedAt
+
+  inboundEmail InboundEmail @relation(fields: [inboundEmailId], references: [id], onDelete: Cascade)
+  application  Application? @relation(fields: [applicationId], references: [id], onDelete: SetNull)
+
+  @@unique([inboundEmailId, sha256])
+  @@index([inboundEmailId, status])
+}
+
+// ============================================================
+// Recruitment email (Phase 5.5). AI khong bao gio gui email.
+// Chi HR xac nhan tu trang detail -> ghi snapshot -> durable queue.
+// ============================================================
+model EmailTemplate {
+  id              String            @id @default(cuid())
+  type            EmailTemplateType
+  name            String
+  version         Int               @default(1)
+  subjectTemplate String
+  bodyTemplate    String
+  active          Boolean           @default(true)
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+
+  @@unique([type, version])
+  @@index([active, type])
+}
+
+// Cau hinh hien thi nguoi gui theo tung HR. OAuth/API secrets van chi nam
+// trong environment cua server, khong luu trong DB hay tra ve client.
+model RecruiterEmailSettings {
+  id           String   @id @default(cuid())
+  userId       String   @unique
+  companyName  String
+  senderEmail  String
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+// Moi lan HR luu mot mau thu se tao version moi. OutboundEmail luu snapshot
+// nen lich su gui khong bi thay doi khi template duoc cap nhat.
+model RecruiterEmailTemplate {
+  id              String            @id @default(cuid())
+  ownerId         String
+  type            EmailTemplateType
+  name            String
+  version         Int               @default(1)
+  subjectTemplate String
+  bodyTemplate    String
+  active          Boolean           @default(true)
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+
+  owner User @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+
+  @@unique([ownerId, type, version])
+  @@index([ownerId, type, active, version(sort: Desc)])
+}
+
+// Outbound delivery/audit record. Status la delivery state rieng, khong phai
+// pipeline status. Snapshot (recipient/sender/subject/body, type/version,
+// confirmedBy/time) luu TRUOC khi enqueue durable job.
+model OutboundEmail {
+  id                String              @id @default(cuid())
+  applicationId     String
+  templateType      EmailTemplateType
+  templateVersion   Int
+  recipient         String
+  sender            String
+  subject           String
+  body              String
+  status            OutboundEmailStatus @default(QUEUED)
+  provider          String?
+  providerMessageId String?
+  attempts          Int                 @default(0)
+  lastError         String?
+  confirmedById     String
+  confirmedAt       DateTime            @default(now())
+  sentAt            DateTime?
+  failedAt          DateTime?
+  createdAt         DateTime            @default(now())
+  updatedAt         DateTime            @updatedAt
+
+  application Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  confirmedBy User        @relation("OutboundEmailConfirmedBy", fields: [confirmedById], references: [id], onDelete: Restrict)
+
+  // Idempotency: mot lan xac nhan (normal confirmed send) cho moi
+  // application + template. Resend chu dong se la action rieng (MVP de lai).
+  @@unique([applicationId, templateType])
+  @@index([status, createdAt(sort: Desc)])
+  @@index([applicationId, createdAt(sort: Asc)])
+}
+
+// ============================================================
+// System integration settings (ADMIN-only, in-app configuration).
+// Secret values (API keys, OAuth) are AES-256-GCM encrypted BEFORE storage
+// (src/lib/secrets.ts); plaintext secrets are never persisted. Resolution
+// order at runtime: SystemSetting (DB) -> environment variables.
+// ============================================================
+model SystemSetting {
+  key         String   @id // e.g. "ai.apiKeys", "gmail.clientSecret"
+  value       String // ciphertext when isSecret, plain text otherwise
+  isSecret    Boolean  @default(false)
+  updatedById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  updatedBy User? @relation(fields: [updatedById], references: [id], onDelete: SetNull)
 }

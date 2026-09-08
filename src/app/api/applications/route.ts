@@ -2,15 +2,15 @@ import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/auth";
 import { getAuthContext } from "@/lib/session";
 import {
-  createApplicationWithResume,
   listApplicationsForUser,
   ListApplicationsQuerySchema,
+  uploadApplication,
 } from "@/services/application.service";
-import { enqueueResumeParse } from "@/infrastructure/queue/job-queue";
+import { scheduleLocalDrain } from "@/infrastructure/queue/job-runner";
 import { ALLOWED_RESUME_TYPES, MAX_RESUME_SIZE } from "@/services/resume.service";
 import { handleServiceError } from "@/lib/api";
 
-// GET /api/applications?jobId=&status=&recommendation=&search=&page=&pageSize=
+// GET /api/applications?jobId=&status=&recommendation=&operationalView=&search=&page=&pageSize=
 export async function GET(req: NextRequest) {
   const session = await auth();
   const user = getAuthContext(session);
@@ -23,6 +23,7 @@ export async function GET(req: NextRequest) {
       jobId: sp.get("jobId") ?? undefined,
       status: sp.get("status") ?? undefined,
       recommendation: sp.get("recommendation") ?? undefined,
+      operationalView: sp.get("operationalView") ?? undefined,
       search: sp.get("search") ?? undefined,
       page: sp.get("page") ?? undefined,
       pageSize: sp.get("pageSize") ?? undefined,
@@ -64,8 +65,11 @@ export async function POST(req: NextRequest) {
     const buffer = Buffer.from(await resumeFile.arrayBuffer());
     const fileMeta = { name: resumeFile.name, type: resumeFile.type, size: resumeFile.size };
 
-    // Tao Application + ResumeFile atomic (file disk luu truoc, rollback neu fail)
-    const application = await createApplicationWithResume({
+    // Tao Application + ResumeFile + durable PARSE_RESUME job (atomic trong 1
+    // transaction). Phase 5.2: KHONG chay parse/AI inline - tra ve ngay trang
+    // thai queued. Local drain chi la best-effort sau khi durable row ton tai;
+    // neu process terminate -> du lieu van PENDING, recover duoc.
+    const { application, parseJob } = await uploadApplication({
       jobId,
       user,
       source: "upload",
@@ -81,12 +85,21 @@ export async function POST(req: NextRequest) {
       resume: { name: fileMeta.name, type: fileMeta.type, size: fileMeta.size, buffer },
     });
 
-    // Enqueue parse (MVP inline). Tra warnings (vd CANDIDATE_EMAIL_CONFLICT)
-    // de UI hien banner cho HR xac nhan - P1.3.
-    const parseResult = await enqueueResumeParse(application.id);
-    const warnings = parseResult?.ok ? parseResult.warnings : [];
+    // Best-effort local drain (demo/testing): khong await, durable row da ton tai.
+    scheduleLocalDrain();
 
-    return NextResponse.json({ application, warnings }, { status: 201 });
+    return NextResponse.json(
+      {
+        application,
+        pipeline: {
+          parse: "QUEUED",
+          parseJobId: parseJob.id,
+          // Evaluation chi duoc enqueue sau khi parse thanh cong (handler).
+          evaluation: "QUEUED_AFTER_PARSE",
+        },
+      },
+      { status: 201 },
+    );
   } catch (e) {
     return handleServiceError(e);
   }

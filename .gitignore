@@ -47,5 +47,9 @@ next-env.d.ts
 # Prisma generated client (src/generated/ da cover src/generated/prisma)
 /src/generated/
 
+# Local screenshots and temporary review artifacts (may contain PII)
+/tmp/
+/.screenshots/
+
 # CV thật dùng để test - khong commit (du lieu ca nhan)
 /test-cvs/

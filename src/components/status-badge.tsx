@@ -65,3 +65,10 @@ const JOB_LEVEL_LABELS: Record<string, string> = {
 export function jobLevelLabel(level: string): string {
   return JOB_LEVEL_LABELS[level] ?? level;
 }
+
+// Phase 6 - JD chi tiet: nhan hinh thuc lam viec (re-export tu domain de UI
+// dung mot nguon duy nhat, khong hard-code rai rac).
+import { WORK_TYPE_LABELS, type WorkType } from "@/domain/enums";
+export function workTypeLabel(workType: string): string {
+  return WORK_TYPE_LABELS[workType as WorkType] ?? workType;
+}

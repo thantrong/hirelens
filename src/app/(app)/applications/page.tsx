@@ -5,22 +5,11 @@ import {
 } from "@/services/application.service";
 import { listJobs } from "@/services/job.service";
 import { ApplicationsFilters } from "./applications-filters";
+import { ApplicationsTable } from "./applications-table";
 import { Pagination } from "@/components/pagination";
 import { LinkButton } from "@/components/ui/link-button";
 import { EmptyState } from "@/components/ui/empty-state";
-import {
-  ApplicationStatusBadge,
-  RecommendationBadge,
-} from "@/components/status-badge";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
-import { UserPlus, Users } from "lucide-react";
+import { FileBarChart, KanbanSquare, UserPlus, Users } from "lucide-react";
 
 export const dynamic = "force-dynamic";
 
@@ -44,6 +33,7 @@ export default async function ApplicationsPage({
       jobId: get("jobId"),
       status: get("status"),
       recommendation: get("recommendation"),
+      operationalView: get("operationalView"),
       search: get("search"),
       page: get("page"),
       pageSize: get("pageSize"),
@@ -63,6 +53,7 @@ export default async function ApplicationsPage({
     if (query.jobId) p.set("jobId", query.jobId);
     if (query.status) p.set("status", query.status);
     if (query.recommendation) p.set("recommendation", query.recommendation);
+    if (query.operationalView) p.set("operationalView", query.operationalView);
     if (query.search) p.set("search", query.search);
     if (query.sort && query.sort !== "SCORE") p.set("sort", query.sort);
     p.set("page", String(page));
@@ -70,20 +61,30 @@ export default async function ApplicationsPage({
   };
 
   const totalPages = Math.max(1, Math.ceil(result.total / result.pageSize));
-  const fmtDate = (d: Date) => new Date(d).toLocaleDateString("vi-VN");
-
   return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold">Ứng viên</h1>
-          <p className="text-sm text-muted-foreground">
-            Bảng xếp hạng và quản lý hồ sơ ({result.total} hồ sơ)
+          <p className="mb-1 text-xs font-semibold uppercase text-primary">Tuyển dụng</p>
+          <h1 className="text-2xl font-bold tracking-normal">Ứng viên</h1>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Theo dõi, so sánh và xử lý {result.total} hồ sơ ứng tuyển
           </p>
         </div>
-        <LinkButton href="/applications/new">
-          <UserPlus className="size-4" /> Thêm ứng viên
-        </LinkButton>
+        <div className="flex flex-wrap items-center gap-2">
+          <LinkButton
+            href="/applications/board"
+            variant="outline"
+          >
+            <KanbanSquare className="size-4" /> Bảng pipeline
+          </LinkButton>
+          <LinkButton href="/reports">
+            <FileBarChart className="size-4" /> Báo cáo
+          </LinkButton>
+          <LinkButton href="/applications/new">
+            <UserPlus className="size-4" /> Thêm ứng viên
+          </LinkButton>
+        </div>
       </div>
 
       <ApplicationsFilters
@@ -92,6 +93,7 @@ export default async function ApplicationsPage({
           jobId: query.jobId,
           status: query.status,
           recommendation: query.recommendation,
+          operationalView: query.operationalView,
           search: query.search,
           sort: query.sort,
         }}
@@ -109,55 +111,19 @@ export default async function ApplicationsPage({
           }
         />
       ) : (
-        <div className="overflow-hidden rounded-lg border border-border bg-card">
-          <Table className="rounded-none border-0">
-            <TableHeader>
-              <TableRow>
-                <TableHead>Ứng viên</TableHead>
-                <TableHead>Vị trí</TableHead>
-                <TableHead>Trạng thái</TableHead>
-                <TableHead>Khuyến nghị</TableHead>
-                <TableHead>Điểm</TableHead>
-                <TableHead>Ngày nộp</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {result.items.map((app) => (
-                <TableRow key={app.id}>
-                  <TableCell>
-                    <a
-                      href={`/applications/${app.id}`}
-                      className="font-medium hover:underline"
-                    >
-                      {app.candidate.fullName}
-                    </a>
-                    {app.candidate.email && (
-                      <p className="text-xs text-muted-foreground">
-                        {app.candidate.email}
-                      </p>
-                    )}
-                  </TableCell>
-                  <TableCell className="text-muted-foreground">
-                    {app.job.title}
-                  </TableCell>
-                  <TableCell>
-                    <ApplicationStatusBadge status={app.status} />
-                  </TableCell>
-                  <TableCell>
-                    <RecommendationBadge
-                      recommendation={app.currentRecommendation}
-                    />
-                  </TableCell>
-                  <TableCell>
-                    {app.currentScore !== null ? app.currentScore : "—"}
-                  </TableCell>
-                  <TableCell className="text-muted-foreground">
-                    {fmtDate(app.createdAt)}
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+        <div className="overflow-hidden rounded-lg border border-border bg-card shadow-[0_1px_2px_rgba(24,35,33,0.04)]">
+          <ApplicationsTable
+            items={result.items.map((app) => ({
+              id: app.id,
+              candidateName: app.candidate.fullName,
+              candidateEmail: app.candidate.email,
+              jobTitle: app.job.title,
+              status: app.status,
+              recommendation: app.currentRecommendation,
+              score: app.currentScore,
+              createdAt: app.createdAt.toISOString(),
+            }))}
+          />
           <Pagination
             page={query.page}
             totalPages={totalPages}

@@ -6,7 +6,21 @@
 export const ALLOWED_RESUME_TYPES = new Set([
   "application/pdf",
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  // Phase 5.6: CV anh (chup/man hinh) - parse bang AI vision (transcribeDocument)
+  "image/jpeg",
+  "image/png",
+  "image/webp",
 ]);
+
+export const IMAGE_RESUME_TYPES = new Set([
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+]);
+
+export function isImageResumeType(fileType: string): boolean {
+  return IMAGE_RESUME_TYPES.has(fileType);
+}
 
 export const MAX_RESUME_SIZE = 10 * 1024 * 1024; // 10MB
 
@@ -19,11 +33,35 @@ export interface ResumeFileInput {
 
 // Magic bytes cua cac dinh dang duoc phep.
 function hasSignature(buffer: Buffer, type: string): boolean {
-  const head = buffer.subarray(0, 8);
+  const head = buffer.subarray(0, 12);
   if (type === "application/pdf") return head.subarray(0, 5).toString("latin1") === "%PDF-";
   // DOCX la ZIP container (PK\x03\x04)
   if (type === "application/vnd.openxmlformats-officedocument.wordprocessingml.document") {
     return head[0] === 0x50 && head[1] === 0x4b;
+  }
+  // JPEG: FF D8 FF
+  if (type === "image/jpeg") {
+    return head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff;
+  }
+  // PNG: 89 50 4E 47 0D 0A 1A 0A
+  if (type === "image/png") {
+    return (
+      head[0] === 0x89 &&
+      head[1] === 0x50 &&
+      head[2] === 0x4e &&
+      head[3] === 0x47 &&
+      head[4] === 0x0d &&
+      head[5] === 0x0a &&
+      head[6] === 0x1a &&
+      head[7] === 0x0a
+    );
+  }
+  // WebP: RIFF....WEBP
+  if (type === "image/webp") {
+    return (
+      head.subarray(0, 4).toString("latin1") === "RIFF" &&
+      head.subarray(8, 12).toString("latin1") === "WEBP"
+    );
   }
   return false;
 }

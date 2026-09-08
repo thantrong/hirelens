@@ -8,8 +8,6 @@ import { Label } from "@/components/ui/label";
 import { Mail, Phone, MapPin, AtSign, Link2, Globe } from "lucide-react";
 
 const ERROR_MESSAGES: Record<string, string> = {
-  CANDIDATE_EMAIL_CONFLICT:
-    "Email này đã tồn tại cho một ứng viên khác.",
   APP_NOT_FOUND_OR_FORBIDDEN:
     "Không tìm thấy hồ sơ hoặc bạn không có quyền chỉnh sửa.",
   UNAUTHORIZED: "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.",
