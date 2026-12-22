@@ -1,0 +1,9 @@
+{
+  "checks": [
+    {"name": "generate-prisma-client", "argv": ["npx", "--no-install", "prisma", "generate"], "timeout": 120},
+    {"name": "lint", "argv": ["npm", "run", "lint"], "timeout": 180},
+    {"name": "typecheck", "argv": ["npm", "run", "typecheck"], "timeout": 180},
+    {"name": "unit", "argv": ["npm", "run", "test:unit"], "timeout": 180},
+    {"name": "integration", "argv": ["npm", "run", "test:integration"], "timeout": 300}
+  ]
+}
