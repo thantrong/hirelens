@@ -17,6 +17,9 @@ import { uploadApplication } from "@/services/application.service";
 import {
   enqueueJob,
   claimBatch,
+  completeJob,
+  retryJob,
+  failJob,
   recoverStaleLocks,
 } from "@/infrastructure/queue/job.repository";
 import { runDrainOnce } from "@/infrastructure/queue/job-runner";
@@ -250,6 +253,33 @@ describe("Durable queue (Phase 5.2)", () => {
     const after2 = await prisma.queueJob.findUnique({ where: { id: a2.id } });
     expect(after2?.status).toBe("FAILED");
     expect(after2?.lastError).toBe("JOB_LOCK_TIMEOUT");
+  });
+
+  it("stale worker cannot settle a reclaimed job, even with the same worker id", async () => {
+    const created = await enqueueJob({
+      type: "PARSE_RESUME",
+      payload: { applicationId: "lease-test" },
+      idempotencyKey: "lease-fence",
+    });
+    await backdatePendingNextRun();
+    const [old] = await claimBatch({
+      workerId: "same-worker", types: ["PARSE_RESUME"], batchSize: 1, now: t0,
+    });
+    expect(old.id).toBe(created.id);
+    expect(await recoverStaleLocks({ now: plus(10_000), lockTimeoutMs: 5_000 })).toBe(1);
+    const [current] = await claimBatch({
+      workerId: "same-worker", types: ["PARSE_RESUME"], batchSize: 1, now: plus(11_000),
+    });
+    expect(current.id).toBe(old.id);
+    expect(current.lockedBy).not.toBe(old.lockedBy);
+    expect(await completeJob(old.id, old)).toBe(false);
+    expect(await retryJob(old.id, {
+      error: "STALE", nextRunAt: plus(12_000), claim: old,
+    })).toBe(false);
+    expect(await failJob(old.id, { error: "STALE", claim: old })).toBe(false);
+    expect((await prisma.queueJob.findUnique({ where: { id: old.id } }))?.status).toBe("RUNNING");
+    expect(await completeJob(current.id, current)).toBe(true);
+    expect((await prisma.queueJob.findUnique({ where: { id: old.id } }))?.status).toBe("SUCCEEDED");
   });
 
   // -------------------------------------------------------------------------

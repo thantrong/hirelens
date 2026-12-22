@@ -1,9 +1,10 @@
-// Set env TRUOC khi bat ky module nao (ke ca prisma singleton) duoc import.
-import path from "node:path";
-import os from "node:os";
+// Must run before app modules (in particular the Prisma singleton) are imported.
+import { inject } from "vitest";
+import { sanitizeProviderEnv } from "./sanitized-env";
 
-process.env.DATABASE_URL =
-  process.env.TEST_DATABASE_URL ??
-  "postgresql://hirelens:hirelens@localhost:5433/hirelens_test?schema=public";
-process.env.STORAGE_DIR = path.join(process.env.TMPDIR ?? os.tmpdir(), "hirelens-test-storage");
-process.env.AUTH_SECRET = process.env.AUTH_SECRET ?? "test-secret-not-real";
+sanitizeProviderEnv();
+process.env.DATABASE_URL = inject("integrationDatabaseUrl");
+process.env.STORAGE_DIR = inject("integrationStorageDir");
+if (!process.env.DATABASE_URL || !process.env.STORAGE_DIR) {
+  throw new Error("Integration test context was not provisioned");
+}
