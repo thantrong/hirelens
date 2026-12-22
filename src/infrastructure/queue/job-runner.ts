@@ -140,7 +140,7 @@ export async function runDrainOnce(
     }
 
     if (result.ok) {
-      if (await completeJob(job.id)) stats.succeeded++;
+      if (await completeJob(job.id, job)) stats.succeeded++;
       else stats.superseded++;
       return;
     }
@@ -150,14 +150,14 @@ export async function runDrainOnce(
           ? DEFAULT_LOCK_TIMEOUT_MS
           : computeRetryDelayMs(job.attempts);
       const nextRunAt = new Date(now.getTime() + retryDelay);
-      if (await retryJob(job.id, { error: result.error, nextRunAt })) {
+      if (await retryJob(job.id, { error: result.error, nextRunAt, claim: job })) {
         stats.retried++;
       } else {
         stats.superseded++;
       }
       return;
     }
-    if (await failJob(job.id, { error: result.error })) stats.failed++;
+    if (await failJob(job.id, { error: result.error, claim: job })) stats.failed++;
     else stats.superseded++;
   });
 
