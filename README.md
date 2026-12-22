@@ -60,10 +60,22 @@ npm run dev
 ## Test
 
 ```bash
-npm test        # vitest run (cần docker DB đang chạy - dùng test DB hirelens_test riêng)
+npx prisma generate
+npm run test:unit        # không cần PostgreSQL
+npm run test:integration # cần PostgreSQL local (docker compose up -d)
+npm test                 # unit + integration
 npm run lint
+npm run typecheck
 npm run build
 ```
+
+Integration test tạo một database tạm duy nhất mỗi lần chạy và dọn khi kết thúc.
+Mặc định kết nối PostgreSQL local ở port 5433. Nếu cần tuỳ chỉnh, đặt
+`TEST_DATABASE_URL` với hostname loopback, database path `/hirelens_test` và
+`schema=public` (user phải có quyền tạo DB). Test không dùng `DATABASE_URL`
+của dev/prod và không drop database tồn tại sẵn.
+
+Xem [quy trình backend và kiểm thử Harness](.docs/BACKEND_HARNESS.md).
 
 ## Lộ trình
 
@@ -79,5 +91,5 @@ npm run build
 - `prisma/` — schema + migrations + seed
 - `src/domain/` — enums (Zod), state machine, types AI (pure, không phụ thuộc DB)
 - `src/services/` — use cases
-- `src/infrastructure/` — storage (disk, PII-safe), queue (stub)
+- `src/infrastructure/` — storage (disk, PII-safe), durable queue
 - `tests/` — unit + integration tests (Vitest)
